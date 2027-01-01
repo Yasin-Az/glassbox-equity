@@ -179,7 +179,9 @@ export default function TearSheetPage() {
                   </td>
                 </tr>
                 <tr className="border-b border-slate-100">
-                  <td className="py-1 font-sans text-slate-600">Altman Z-Score</td>
+                  <td className="py-1 font-sans text-slate-600">
+                    {f.altman_z.z_score.label.includes("Z''") ? "Altman Z''-Score" : "Altman Z-Score"}
+                  </td>
                   <td className="py-1 text-right font-semibold">
                     {f.altman_z.status === "DISABLED_BY_GUARDRAIL"
                       ? "LOCKED"

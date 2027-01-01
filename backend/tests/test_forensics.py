@@ -120,12 +120,15 @@ def test_beneish_exact_formula_and_missing_sga_incomplete():
     depi = (5 / (5 + 40)) / (6 / (6 + 44))
     sgai = (18 / 120) / (15 / 100)  # 1.0
     lvgi = ((15 + 22) / 115) / ((20 + 25) / 100)
-    tata = (24 - 28) / 115
+    tata = (18 - 28) / 115  # Beneish (1999): (NI - OCF) / TA
     expected_m = (
         -4.84 + 0.92 * dsri + 0.528 * gmi + 0.404 * aqi + 0.892 * sgi
         + 0.115 * depi - 0.172 * sgai + 4.679 * tata - 0.327 * lvgi
     )
     assert res.beneish.m_score.value == pytest.approx(expected_m, abs=1e-6)
+    tata_comp = next(c for c in res.beneish.components if c.key == "TATA")
+    assert tata_comp.inputs[0].label == "NI (t)"
+    assert "Net Income" in tata_comp.formula
 
     # Missing SGA must mark INCOMPLETE rather than silently defaulting to 0
     fy_idx_miss, years_miss = _healthy_two_year_fixture(missing_sga=True)
@@ -153,11 +156,20 @@ def test_piotroski_perfect_9_and_split_warning_guard():
 
 def test_altman_z_exact_formula():
     fy_idx, years = _healthy_two_year_fixture()
-    res = compute_forensics(_corporate_company(), fy_idx, years, market_cap=200.0)
-    # X1=(66-22)/115, X2=42/115, X3=24/115, X4=200/40, X5=120/115
+    res = compute_forensics(_corporate_company(sic="3571"), fy_idx, years, market_cap=200.0)
+    # Manufacturing SIC 3571 -> Original Altman Z (1968)
     expected_z = 1.2 * (44 / 115) + 1.4 * (42 / 115) + 3.3 * (24 / 115) + 0.6 * (200 / 40) + 1.0 * (120 / 115)
     assert res.altman_z.z_score.value == pytest.approx(expected_z, abs=1e-6)
+    assert res.altman_z.z_score.label == "Altman Z-Score (Manufacturing)"
     assert res.altman_z.status == "SAFE"
+
+    # Non-manufacturing SIC 7372 (software) -> Altman Z'' (omits X5)
+    res_z2 = compute_forensics(_corporate_company(sic="7372"), fy_idx, years, market_cap=200.0)
+    expected_z2 = 6.56 * (44 / 115) + 3.26 * (42 / 115) + 6.72 * (24 / 115) + 1.05 * (75 / 40)
+    assert res_z2.altman_z.z_score.value == pytest.approx(expected_z2, abs=1e-6)
+    assert res_z2.altman_z.z_score.label == "Altman Z''-Score (Non-Manufacturing)"
+    assert len(res_z2.altman_z.components) == 4
+    assert res_z2.altman_z.status == "SAFE"
 
 
 def test_dupont_negative_equity_guardrail():

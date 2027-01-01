@@ -396,7 +396,7 @@ export function CapitalAllocationTab({
                 ROIC vs. WACC &amp; Economic Profit Spread
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Green spread = value creation (ROIC &gt; WACC); Red spread = value destruction
+                Green spread = value creation (ROIC &gt; WACC); Red = destruction · Today&apos;s spot WACC benchmark shown across 5Y
               </p>
             </div>
             {roicDisabled && (

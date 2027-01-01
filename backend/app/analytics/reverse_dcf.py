@@ -241,9 +241,11 @@ def compute_reverse_dcf(
                 ]
 
     # Default Target Operating Margin (3-year average GAAP margin or TTM fallback)
+    # Explicit user slider override is used directly without adding SBC on top.
+    sbc_pct_rev = (sbc_0 / rev_0) if (sbc_0 is not None and rev_0 and rev_0 > 0) else 0.0
     if req.target_margin is not None:
-        base_margin = req.target_margin
-        margin_note = "User override target operating margin."
+        target_margin: float | None = req.target_margin
+        margin_note = "User override target operating margin (applied directly without SBC adjustment)."
     else:
         recent_margins: list[float] = []
         for y in sorted_years[-3:]:
@@ -252,7 +254,7 @@ def compute_reverse_dcf(
             if y_rev and y_rev > 0 and y_ebit is not None:
                 recent_margins.append(y_ebit / y_rev)
         if recent_margins:
-            base_margin = sum(recent_margins) / len(recent_margins)
+            base_margin: float | None = sum(recent_margins) / len(recent_margins)
             margin_note = f"3-year average GAAP operating margin ({len(recent_margins)} FYs)."
         elif rev_0 and rev_0 > 0 and ebit_0 is not None:
             base_margin = ebit_0 / rev_0
@@ -261,13 +263,12 @@ def compute_reverse_dcf(
             base_margin = None
             margin_note = "Operating margin unavailable."
 
-    sbc_pct_rev = (sbc_0 / rev_0) if (sbc_0 is not None and rev_0 and rev_0 > 0) else 0.0
-    if base_margin is not None:
-        target_margin = base_margin if req.deduct_sbc else (base_margin + sbc_pct_rev)
-        if not req.deduct_sbc:
-            margin_note += f" Added back SBC/Rev (+{sbc_pct_rev * 100:.2f}%) for Non-GAAP view."
-    else:
-        target_margin = None
+        if base_margin is not None:
+            target_margin = base_margin if req.deduct_sbc else (base_margin + sbc_pct_rev)
+            if not req.deduct_sbc:
+                margin_note += f" Added back SBC/Rev (+{sbc_pct_rev * 100:.2f}%) for Non-GAAP view."
+        else:
+            target_margin = None
 
     # Default Sales-to-Capital Ratio = Revenue / Invested Capital (fallback 2.0)
     if req.sales_to_capital is not None:
@@ -530,7 +531,7 @@ def compute_reverse_dcf(
             value=spread,
             unit="pct",
             format_hint="percent",
-            formula="Implied 5Y CAGR - Historical 5Y CAGR",
+            formula=f"Implied {n_years_fc}Y CAGR - Historical 5Y CAGR",
             status="OK" if spread is not None else "UNAVAILABLE",
             interpretation=(
                 "Market prices acceleration above historical pace"

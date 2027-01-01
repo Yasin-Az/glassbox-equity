@@ -339,3 +339,31 @@ Open `http://127.0.0.1:3000`.
 - **`XOM` holding-company CIK split:** `ExxonMobil Holdings Corp` (`CIK 0002115436`) reorganized in 2026 and has only Q2–Q3 2026 `10-Q`s under the new CIK (historical `10-K`s remain under legacy `CIK 0000034088`). Reported honestly as `null`/`N/M`.
 - **`AAPL` standalone `interest_expense` (FY2024–FY2026) & `MSFT` `acquisitions`:** Omitted from SEC `us-gaap` `companyfacts` (Apple folded interest into Other income/expense; Microsoft uses a custom `msft:` tag). Handled honestly with documented fallback/null provenance.
 - **Transient Yahoo TLS flakiness:** Handled gracefully via 15-min SQLite cache + stale-cache fallback and `yfinance` fallback (zero crashes).
+
+
+---
+
+## External CFA & Senior Staff Engineer Audit Fixes (v1.0.0)
+
+**Date:** 2027-01-01  
+**All 11 audit items fixed and verified:**
+
+### P0 / P1 Financial Math & Accounting Fixes
+1. **Beneish M-Score `TATA` (`forensics.py`):** Switched from `(operating_income - OCF) / TA` to standard Beneish (1999) `(net_income - OCF) / TA`, updating formula string, input provenance (`NI (t)`), unit tests, and `METHODOLOGY.md` (with `AQI` two-term approximation disclosure).
+   - Updated M-Scores: `AAPL -2.52`, `MSFT -2.64`, `NVDA -1.15`, `GOOGL -2.64`, `META -3.03`, `AMZN -2.61`, `WMT -2.72`, `COST -2.66`, `TSLA -2.89`, `INTC -2.59`, `CVX -3.03`, `BA -2.96`.
+2. **Altman Z (Manufacturing) vs. Z'' (Non-Manufacturing) (`forensics.py`):** Original Altman Z (1968) restricted to manufacturing `SIC 2000–3999`; non-manufacturing `GENERAL_CORPORATE` firms now compute **Altman Z''** (`6.56*X1 + 3.26*X2 + 6.72*X3 + 1.05*(BookEquity/TotalLiab)`, cutoffs `>2.60` Safe / `1.10–2.60` Grey / `<1.10` Distress).
+   - Updated Z''-Scores: `MSFT 4.59`, `GOOGL 6.79`, `META 5.34`, `AMZN 2.80`, `WMT 1.97` (`GREY`), `COST 2.83`.
+   - Labels updated on both Forensics KPI card and printable Tear Sheet.
+3. **Reverse DCF SBC Override Fix (`reverse_dcf.py`, `page.tsx`):** Explicit `target_margin` slider overrides are no longer bumped by `+ sbc_pct_rev` when `deduct_sbc=false`; toggling `deductSbc` in the UI clears any stale `target_margin` override.
+4. **Current-Maturities Debt Double-Count Prevention (`_helpers.py`):** `compute_total_debt` skips `short_term_debt` when `long_term_debt` resolves to an inclusive tag (`LongTermDebt` or `LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities`) and `short_term_debt` resolves purely to current maturities.
+
+### P1 Engineering & Visualization Fixes
+5. **Negative-Crossing ECharts Waterfall (`ForensicsTab.tsx`):** Rewrote the Cash Conversion Bridge using ECharts `type: "custom"` (`[yStart, yEnd]` geometry) so negative steps/subtotals (`JPM`, `BA`, `INTC`) render cleanly across and below `$0`.
+6. **Concurrency & SQLite Resilience (`database.py`, `repository.py`, `market_client.py`):** Added `timeout=15.0` and `PRAGMA busy_timeout=15000;`; initialized DB schema once per path via a thread-safe module-level set (removed unused `_connect`); added per-ticker `threading.Lock` with double-checked SQLite cache lookup to eliminate Yahoo thundering herds.
+
+### P2 Production Polish & Portfolio Readiness
+7. **FastAPI v1.0.0 Metadata (`main.py`, `routes.py`):** Bumped `version="1.0.0"`, removed `"Phase 1"` wording, `/health` returns `{"status": "ok", "version": "1.0.0"}`, clean tags (`companies`, `analytics`, `peers`, `macro`).
+8. **Reverse DCF Formula & Slider Bounds (`reverse_dcf.py`, `ReverseDCFTab.tsx`):** Dynamic `f"Implied {n_years_fc}Y CAGR - Historical 5Y CAGR"` formula; raised slider max bounds (`Sales-to-Capital` to `10.0x`, `Target Operating Margin` to `80%`).
+9. **Spot WACC Benchmark Disclosure (`CapitalAllocationTab.tsx`, `METHODOLOGY.md`):** Explicitly notes the 5Y ROIC vs. WACC chart plots today's spot WACC benchmark across the 5-year window.
+10. **`CVX` Added & Peer Presets Updated (`seed_flagship_db.py`, `PeersTab.tsx`):** Synced `CVX` (Chevron, `2,551` facts; note: `operating_income` omitted by integrated oil & gas reporting convention, cleanly `N/M` — `M-Score -3.03`, `F-Score 5/9`, `FCF Margin 9.0%`) into `backend/data/glassbox.db` (`10.86 MB`, **16 tickers**) and swapped `XOM` → `CVX` in curated peer presets.
+11. **Cleanup & Git Hygiene:** Removed `{false && fmtPercent(0)}` and unused import in `ForensicsTab.tsx`; added dotted underline on Beneish component values; added `run.bat` to root `.gitignore` and `*.tsbuildinfo` to `frontend/.gitignore`; untracked `frontend/tsconfig.tsbuildinfo`.

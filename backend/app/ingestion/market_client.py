@@ -15,6 +15,7 @@ Implementation note:
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -34,6 +35,19 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; GlassBoxEquity/1.0)"}
 # Tiny in-memory cache for ^GSPC 5Y monthly closes so batch runs hit it once
 _GSPC_CACHE: tuple[float, dict[str, float]] | None = None
 _GSPC_TTL_SECONDS = 900.0
+
+# Per-ticker locks prevent concurrent page-load requests from firing duplicate Yahoo fetches
+_LOCKS_GUARD = threading.Lock()
+_TICKER_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_ticker_lock(ticker: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        lock = _TICKER_LOCKS.get(ticker)
+        if lock is None:
+            lock = threading.Lock()
+            _TICKER_LOCKS[ticker] = lock
+        return lock
 
 
 def _safe_float(val: Any) -> float | None:
@@ -179,56 +193,63 @@ def get_market_snapshot(
     if cached and not force_refresh and _is_fresh(cached.get("fetched_at"), ttl_minutes):
         return {**cached, "source": "sqlite_cache"}
 
-    price: float | None = None
-    beta: float | None = None
-    market_cap: float | None = None
-    source = "unavailable"
+    lock = _get_ticker_lock(norm_ticker)
+    with lock:
+        # Double-check SQLite cache after acquiring per-ticker lock
+        cached = repo.get_market_snapshot(norm_ticker)
+        if cached and not force_refresh and _is_fresh(cached.get("fetched_at"), ttl_minutes):
+            return {**cached, "source": "sqlite_cache"}
 
-    # Primary fast path: Yahoo v8/finance/chart (price + 5Y monthly OLS beta) + SEC diluted shares
-    try:
-        price, stock_monthly = _fetch_chart_5y(norm_ticker)
-        if stock_monthly:
-            mkt_monthly = _get_gspc_monthly()
-            beta = _compute_5y_monthly_beta(stock_monthly, mkt_monthly)
-        if price is not None:
-            shares = _latest_sec_diluted_shares(norm_ticker, repo)
-            if shares is not None and shares > 0:
-                market_cap = round(price * shares, 2)
-            source = "yahoo_chart_5y_plus_sec_shares"
-    except Exception as exc:
-        logger.warning("Yahoo chart fetch failed for %s (%s); trying yfinance fallback.", norm_ticker, exc)
+        price: float | None = None
+        beta: float | None = None
+        market_cap: float | None = None
+        source = "unavailable"
 
-    # Fallback only if primary failed to retrieve price
-    if price is None:
+        # Primary fast path: Yahoo v8/finance/chart (price + 5Y monthly OLS beta) + SEC diluted shares
         try:
-            yf_price, yf_beta, yf_mc = _fetch_via_yfinance_fallback(norm_ticker)
-            price = yf_price if price is None else price
-            beta = yf_beta if beta is None else beta
-            market_cap = yf_mc if market_cap is None else market_cap
-            if price is not None or market_cap is not None:
-                source = "yfinance_info_fallback"
+            price, stock_monthly = _fetch_chart_5y(norm_ticker)
+            if stock_monthly:
+                mkt_monthly = _get_gspc_monthly()
+                beta = _compute_5y_monthly_beta(stock_monthly, mkt_monthly)
+            if price is not None:
+                shares = _latest_sec_diluted_shares(norm_ticker, repo)
+                if shares is not None and shares > 0:
+                    market_cap = round(price * shares, 2)
+                source = "yahoo_chart_5y_plus_sec_shares"
         except Exception as exc:
-            logger.warning("yfinance fallback failed for %s: %s", norm_ticker, exc)
+            logger.warning("Yahoo chart fetch failed for %s (%s); trying yfinance fallback.", norm_ticker, exc)
 
-    if price is None and market_cap is None and beta is None:
-        if cached:
-            return {**cached, "source": "sqlite_stale_cache"}
-        return {
+        # Fallback only if primary failed to retrieve price
+        if price is None:
+            try:
+                yf_price, yf_beta, yf_mc = _fetch_via_yfinance_fallback(norm_ticker)
+                price = yf_price if price is None else price
+                beta = yf_beta if beta is None else beta
+                market_cap = yf_mc if market_cap is None else market_cap
+                if price is not None or market_cap is not None:
+                    source = "yfinance_info_fallback"
+            except Exception as exc:
+                logger.warning("yfinance fallback failed for %s: %s", norm_ticker, exc)
+
+        if price is None and market_cap is None and beta is None:
+            if cached:
+                return {**cached, "source": "sqlite_stale_cache"}
+            return {
+                "ticker": norm_ticker,
+                "price": None,
+                "beta": None,
+                "market_cap": None,
+                "fetched_at": None,
+                "source": "unavailable",
+            }
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        snapshot = {
             "ticker": norm_ticker,
-            "price": None,
-            "beta": None,
-            "market_cap": None,
-            "fetched_at": None,
-            "source": "unavailable",
+            "price": price,
+            "beta": beta,
+            "market_cap": market_cap,
+            "fetched_at": now_iso,
         }
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    snapshot = {
-        "ticker": norm_ticker,
-        "price": price,
-        "beta": beta,
-        "market_cap": market_cap,
-        "fetched_at": now_iso,
-    }
-    repo.upsert_market_snapshot(snapshot)
-    return {**snapshot, "source": source}
+        repo.upsert_market_snapshot(snapshot)
+        return {**snapshot, "source": source}

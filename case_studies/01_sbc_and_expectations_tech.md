@@ -35,10 +35,10 @@ When investors screen mega-cap companies on **headline Free Cash Flow (FCF)** an
 
 ### B. Exceptional Economics Can Still Trigger Forensic Screens (`NVDA`)
 - `NVDA` posts extraordinary unit economics: **`104.7%` ROIC vs. `15.8%` WACC (`+$94.0B` EVA)** and **`41.8%` FCF ex-SBC margin** (SBC is only `6.2%` of OCF).
-- Yet **`Beneish M-Score = -0.92`** (`> -1.78`, `ELEVATED_RISK`) and **`Sloan Accruals = +10.9%`** (`CAUTION`). Rather than signaling fraud, this illustrates a vital CFA lesson: **probabilistic screens mechanically penalize explosive top-line growth (`68.3%` historical CAGR)** via high Sales Growth (`SGI`) and working-capital build. Analysts should always click through to the underlying 8-variable components before drawing conclusions.
+- Yet **`Beneish M-Score = -1.15`** (`> -1.78`, `ELEVATED_RISK`) and **`Sloan Accruals = +10.9%`** (`CAUTION`). Rather than signaling fraud, this illustrates a vital CFA lesson: **probabilistic screens mechanically penalize explosive top-line growth (`68.3%` historical CAGR)** via high Sales Growth (`SGI`) and working-capital build. Analysts should always click through to the underlying 8-variable components before drawing conclusions.
 
 ### C. Expectations Reality Check (`AAPL` & `WMT` vs. `COST`)
-- **`AAPL` (`$4.94T` EV)** and **`MSFT` (`$3.40T` EV)** both earn world-class ROIC-WACC spreads (`+78.6%` and `+23.3%`) with AAA synthetic credit ratings. Yet at a `5.06%` risk-free rate, `AAPL` requires **`17.6%` 10-year revenue CAGR** (`31.0%` over 5Y) vs. its `5.0%` historical pace — a much wider expectations gap than `MSFT` (`15.1%` implied vs. `13.7%` historical).
+- **`AAPL` (`$4.94T` EV)** and **`MSFT` (`$3.40T` EV)** both earn world-class ROIC-WACC spreads (`+78.6%` and `+23.3%`) with AAA synthetic credit ratings. Yet at a `5.06%` risk-free rate, `AAPL` requires **`18.0%` 10-year revenue CAGR** (`31.8%` over 5Y) vs. its `5.0%` historical pace — a much wider expectations gap than `MSFT` (`15.1%` implied vs. `13.7%` historical).
 - In retail, **`COST` generates more than 2× `WMT`'s ROIC** (`30.8%` vs. `14.8%`) with near-perfect `91.7%` ex-SBC cash conversion vs. `WMT`'s `51.7%`. However, both trade at rich `65.6%–76.4%` PVGO shares of EV, requiring **`17.2%` (`WMT`)** and **`20.6%` (`COST`)** 10-year CAGRs — roughly **3×** their historical growth rates.
 
 ---

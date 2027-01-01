@@ -127,14 +127,16 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTicker]);
 
-  // Reload SBC-sensitive payloads on SBC toggle without resetting sliders
+  // Reload SBC-sensitive payloads on SBC toggle and clear any stale target_margin override
   const isFirstRender = useRef(true);
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
       return;
     }
-    const nextOverrides: ReverseDCFRequest = { ...dcfOverrides, deduct_sbc: deductSbc };
+    const { target_margin: _dropped, ...restOverrides } = dcfOverrides;
+    void _dropped;
+    const nextOverrides: ReverseDCFRequest = { ...restOverrides, deduct_sbc: deductSbc };
     setDcfOverrides(nextOverrides);
     Promise.all([
       api.getForensics(activeTicker, deductSbc),

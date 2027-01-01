@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Iterable
 
 from app.db.database import get_connection, init_db
+
+_INITIALIZED_DBS: set[str] = set()
+_INIT_LOCK = threading.Lock()
 
 
 class FinancialRepository:
@@ -14,13 +17,14 @@ class FinancialRepository:
 
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
-        init_db(self.db_path)
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON;")
-        return conn
+        key = str(self.db_path.resolve()) if str(self.db_path) != ":memory:" else ":memory:"
+        if key == ":memory:":
+            init_db(self.db_path)
+        elif key not in _INITIALIZED_DBS or not self.db_path.exists():
+            with _INIT_LOCK:
+                if key not in _INITIALIZED_DBS or not self.db_path.exists():
+                    init_db(self.db_path)
+                    _INITIALIZED_DBS.add(key)
 
     # ------------------------------------------------------------------
     # Companies

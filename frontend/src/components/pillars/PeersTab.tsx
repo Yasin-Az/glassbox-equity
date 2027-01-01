@@ -19,8 +19,8 @@ const PRESETS: { label: string; tickers: string[] }[] = [
   { label: "Retail", tickers: ["WMT", "COST", "AMZN"] },
   { label: "Semis", tickers: ["NVDA", "INTC"] },
   { label: "Financials", tickers: ["JPM", "BAC"] },
-  { label: "Industrials & Energy", tickers: ["TSLA", "BA", "XOM"] },
-  { label: "Healthcare + Mega", tickers: ["UNH", "AAPL", "MSFT", "XOM"] },
+  { label: "Industrials & Energy", tickers: ["TSLA", "BA", "CVX"] },
+  { label: "Healthcare + Mega", tickers: ["UNH", "AAPL", "MSFT", "CVX"] },
 ];
 
 interface PeersTabProps {

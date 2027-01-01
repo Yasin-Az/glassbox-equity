@@ -30,6 +30,7 @@ FLAGSHIP_TICKERS = (
     "INTC",
     "JPM",
     "BAC",
+    "CVX",
     "XOM",
     "UNH",
     "BA",
@@ -138,7 +139,7 @@ def main() -> int:
     if failures:
         print(f"FAILURES ({len(failures)}): {failures}")
         return 1
-    print("All 15 flagship companies synced and verified with zero crashes.")
+    print(f"All {len(FLAGSHIP_TICKERS)} flagship companies synced and verified with zero crashes.")
     return 0
 
 

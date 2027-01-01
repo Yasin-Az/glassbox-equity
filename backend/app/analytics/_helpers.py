@@ -173,21 +173,45 @@ def compute_effective_tax_rate(
     return clamped, note
 
 
+_LT_DEBT_INCLUSIVE_TAGS = {
+    "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+    "us-gaap:LongTermDebt",
+}
+_ST_DEBT_CURRENT_MATURITY_TAGS = {
+    "us-gaap:LongTermDebtCurrent",
+    "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent",
+}
+
+
 def compute_total_debt(
     year_facts: dict[str, dict[str, Any]],
 ) -> tuple[float | None, list[dict[str, Any]]]:
     """Total Debt = Short-Term Debt + Long-Term Debt + Operating Lease Liability.
+
+    Prevents double-counting current maturities when `long_term_debt` resolved to an
+    inclusive tag (e.g., `LongTermDebt` or `LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities`)
+    and `short_term_debt` resolved purely to current maturities of long-term debt.
 
     Returns None only if all three components are missing.
     """
     st_r = year_facts.get("short_term_debt")
     lt_r = year_facts.get("long_term_debt")
     ol_r = year_facts.get("operating_lease_liability")
-    present = [r for r in (st_r, lt_r, ol_r) if val_of(r) is not None]
+
+    lt_tag = str(lt_r.get("raw_xbrl_tag") or "").strip() if lt_r else ""
+    st_tag = str(st_r.get("raw_xbrl_tag") or "").strip() if st_r else ""
+    skip_st = (
+        val_of(lt_r) is not None
+        and lt_tag in _LT_DEBT_INCLUSIVE_TAGS
+        and st_tag in _ST_DEBT_CURRENT_MATURITY_TAGS
+    )
+
+    candidate_rows = [r for r in ((None if skip_st else st_r), lt_r, ol_r) if r is not None]
+    present = [r for r in candidate_rows if val_of(r) is not None]
     if not present:
         return None, []
     total = sum(val_of(r) or 0.0 for r in present)
-    return total, [r for r in (st_r, lt_r, ol_r) if r is not None]
+    return total, candidate_rows
 
 
 def compute_excess_cash(

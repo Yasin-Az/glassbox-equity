@@ -27,7 +27,7 @@ Financial ratio tools routinely break down in two situations: **(1) distressed t
 ### What Naive Tools Get Wrong vs. What GlassBox Surfaces
 1. **Negative & Thin-Equity Distortion:** From FY2021–FY2024, Boeing carried negative stockholders' equity (`-$15.0B` to `-$3.9B`), so a naive tool prints absurd negative-divided-by-negative "positive" ROE. GlassBox suppresses ROE and Leverage (`NOT_MEANINGFUL`) across all four years. In FY2025, equity barely crossed positive (`+$5.45B`), making average equity tiny (`+$0.77B`) and inflating raw ROE to **`289.1%`** (`210.0×` leverage) — immediately flagged **`CAUTION`**.
 2. **Distress vs. Operating Turnaround Tension:**
-   - **Altman Z-Score:** **`1.37` (`DISTRESSED`)** — reflects years of accumulated deficit and `$56.4B` total debt (including leases).
+   - **Altman Z-Score (Manufacturing, SIC 3721):** **`1.37` (`DISTRESSED`)** — reflects years of accumulated deficit and `$56.4B` total debt (including leases).
    - **FY2025 / TTM Recovery:** `operating_income` swung to `+$4.28B` (FY2025) and `+$9.73B` (TTM), yielding **`ROIC = 11.9%`** vs. **`WACC = 9.6%`** (`A-` synthetic rating from `3.98×` TTM EBIT/Interest).
    - **Cash-Flow Skepticism:** Despite positive GAAP earnings, **FY2025 FCF was `-$1.88B`** (`-$2.30B` ex-SBC, **`-103.0%` conversion**), and `TTM Net Income ($7.66B)` materially exceeded `TTM OCF ($4.01B)` — characteristic of non-cash/divestiture gains during restructuring.
 3. **Honest Non-Convergent Reverse DCF:** Because Boeing's 3-year average operating margin (`-4.1%`) remains negative, GlassBox returns **`NOT_MEANINGFUL`** rather than forcing a bogus growth number, prompting the analyst to test margin-recovery scenarios manually via the slider.

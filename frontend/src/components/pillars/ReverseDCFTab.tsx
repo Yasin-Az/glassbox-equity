@@ -388,7 +388,7 @@ export function ReverseDCFTab({
             <input
               type="range"
               min={-0.1}
-              max={0.65}
+              max={0.8}
               step={0.005}
               value={currentMargin}
               onChange={(e) =>
@@ -398,7 +398,7 @@ export function ReverseDCFTab({
             />
             <div className="flex justify-between text-[10px] font-mono text-[var(--text-muted)]">
               <span>-10%</span>
-              <span>65%</span>
+              <span>80%</span>
             </div>
           </div>
 
@@ -413,7 +413,7 @@ export function ReverseDCFTab({
             <input
               type="range"
               min={0.3}
-              max={8.0}
+              max={10.0}
               step={0.1}
               value={currentStc}
               onChange={(e) =>
@@ -423,7 +423,7 @@ export function ReverseDCFTab({
             />
             <div className="flex justify-between text-[10px] font-mono text-[var(--text-muted)]">
               <span>0.30x (capital heavy)</span>
-              <span>8.00x (asset light)</span>
+              <span>10.00x (asset light)</span>
             </div>
           </div>
 

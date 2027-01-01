@@ -158,3 +158,23 @@ def test_reverse_dcf_10y_horizon_and_terminal_reinvestment_cap():
     )
     assert r_low_stc.terminal_reinvestment_rate is not None
     assert r_low_stc.terminal_reinvestment_rate <= 0.90
+
+
+def test_reverse_dcf_explicit_target_margin_not_double_added_when_deduct_sbc_false():
+    fy_idx, ttm, years = _fixture(margin=0.25, sbc=6.0)
+    company = {"cik": "0000000001", "ticker": "ACME", "name": "ACME", "sic": "7372", "sector_category": "GENERAL_CORPORATE"}
+
+    res = compute_reverse_dcf(
+        company,
+        fy_idx,
+        ttm,
+        years,
+        4.5,
+        "2026-12-30",
+        500.0,
+        1.0,
+        ReverseDCFRequest(target_margin=0.30, deduct_sbc=False, forecast_years=10),
+    )
+    # Explicit user slider override (0.30) must be used directly — NOT 0.30 + 0.06 = 0.36
+    assert res.assumptions["target_margin"].value == pytest.approx(0.30)
+    assert "10Y CAGR" in res.implied_vs_historical_spread.formula

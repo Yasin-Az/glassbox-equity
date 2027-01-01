@@ -15,7 +15,8 @@ backend/data/sec_cache/
 *.db-shm
 *.db-wal
 
-# OS / IDE
+# OS / IDE / Local launchers
+run.bat
 .DS_Store
 Thumbs.db
 .vscode/

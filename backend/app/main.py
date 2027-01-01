@@ -1,4 +1,4 @@
-"""GlassBox Equity FastAPI application entrypoint (Phase 1)."""
+"""GlassBox Equity FastAPI application entrypoint."""
 
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="GlassBox Equity API",
     description=(
-        "Auditable SEC EDGAR fundamental analysis workbench — Phase 1: "
-        "Data Engine, XBRL Normalization & Provenance Store."
+        "Auditable SEC EDGAR fundamental analysis, forensic accounting, "
+        "Damodaran-style WACC, and Reverse DCF workbench."
     ),
-    version="0.1.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 
@@ -42,4 +42,4 @@ app.include_router(api_router)
 
 @app.get("/health", tags=["system"])
 def health_check() -> dict[str, str]:
-    return {"status": "ok", "phase": "1"}
+    return {"status": "ok", "version": "1.0.0"}

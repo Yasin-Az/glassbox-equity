@@ -43,7 +43,7 @@ from app.schemas.financials import (
     SyncResponse,
 )
 
-router = APIRouter(prefix="/api/v1", tags=["phase1-data-engine"])
+router = APIRouter(prefix="/api/v1")
 
 
 def get_repository() -> FinancialRepository:
@@ -159,7 +159,7 @@ def sync_company_ticker(ticker: str, repo: FinancialRepository | None = None) ->
     )
 
 
-@router.post("/companies/{ticker}/sync", response_model=SyncResponse)
+@router.post("/companies/{ticker}/sync", response_model=SyncResponse, tags=["companies"])
 def sync_company(ticker: str) -> SyncResponse:
     """Ingest and normalize SEC EDGAR submissions + XBRL companyfacts into SQLite."""
     try:
@@ -172,7 +172,7 @@ def sync_company(ticker: str) -> SyncResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/companies/cached", response_model=list[CachedCompanySummary])
+@router.get("/companies/cached", response_model=list[CachedCompanySummary], tags=["companies"])
 def list_cached_companies() -> list[CachedCompanySummary]:
     """List locally cached companies available for instant lookup."""
     repo = get_repository()
@@ -195,7 +195,7 @@ def list_cached_companies() -> list[CachedCompanySummary]:
     return summaries
 
 
-@router.get("/companies/{ticker}/profile", response_model=CompanyProfile)
+@router.get("/companies/{ticker}/profile", response_model=CompanyProfile, tags=["companies"])
 def get_company_profile(ticker: str) -> CompanyProfile:
     """Return company metadata, SIC classification, and model eligibility guardrails."""
     repo = get_repository()
@@ -227,7 +227,7 @@ def get_company_profile(ticker: str) -> CompanyProfile:
     )
 
 
-@router.get("/companies/{ticker}/financials", response_model=FinancialsResponse)
+@router.get("/companies/{ticker}/financials", response_model=FinancialsResponse, tags=["companies"])
 def get_company_financials(
     ticker: str,
     period: Literal["annual", "quarterly", "ttm"] = Query(default="annual"),
@@ -318,7 +318,7 @@ def get_company_financials(
     )
 
 
-@router.get("/macro/snapshot", response_model=MacroSnapshotResponse)
+@router.get("/macro/snapshot", response_model=MacroSnapshotResponse, tags=["macro"])
 def get_macro_snapshot(refresh: bool = Query(default=False)) -> MacroSnapshotResponse:
     """Return latest FRED macro snapshot (DGS10, FEDFUNDS, CPIAUCSL, derived CPI YoY)."""
     repo = get_repository()
@@ -405,7 +405,7 @@ def _ensure_macro_cached(repo: FinancialRepository) -> tuple[float | None, str |
     )
 
 
-@router.get("/companies/{ticker}/forensics", response_model=ForensicsResponse)
+@router.get("/companies/{ticker}/forensics", response_model=ForensicsResponse, tags=["analytics"])
 def get_company_forensics(
     ticker: str,
     deduct_sbc: bool = Query(default=False),
@@ -424,7 +424,7 @@ def get_company_forensics(
     )
 
 
-@router.get("/companies/{ticker}/capital-allocation", response_model=CapitalAllocationResponse)
+@router.get("/companies/{ticker}/capital-allocation", response_model=CapitalAllocationResponse, tags=["analytics"])
 def get_company_capital_allocation(
     ticker: str,
     deduct_sbc: bool = Query(default=False),
@@ -448,7 +448,7 @@ def get_company_capital_allocation(
     )
 
 
-@router.post("/companies/{ticker}/reverse-dcf", response_model=ReverseDCFResponse)
+@router.post("/companies/{ticker}/reverse-dcf", response_model=ReverseDCFResponse, tags=["analytics"])
 def post_company_reverse_dcf(
     ticker: str,
     payload: ReverseDCFRequest = ReverseDCFRequest(),
@@ -472,7 +472,7 @@ def post_company_reverse_dcf(
     )
 
 
-@router.get("/companies/{ticker}/macro-stress", response_model=MacroStressResponse)
+@router.get("/companies/{ticker}/macro-stress", response_model=MacroStressResponse, tags=["analytics"])
 def get_company_macro_stress(ticker: str) -> MacroStressResponse:
     """Macro Stress Overlay: 5Y Operating Margin & Interest Coverage vs. FRED FEDFUNDS & CPI YoY."""
     repo = get_repository()
@@ -490,7 +490,7 @@ def get_company_macro_stress(ticker: str) -> MacroStressResponse:
 # ======================================================================
 # Phase 4 — Peer Benchmarking & Printable Executive Tear Sheet
 # ======================================================================
-@router.get("/peers/compare", response_model=PeerCompareResponse)
+@router.get("/peers/compare", response_model=PeerCompareResponse, tags=["peers"])
 def get_peers_compare(
     tickers: str = Query(default="AAPL,MSFT,GOOGL,META", description="Comma-separated ticker symbols"),
     deduct_sbc: bool = Query(default=False),
@@ -510,7 +510,7 @@ def get_peers_compare(
     )
 
 
-@router.get("/companies/{ticker}/tearsheet", response_model=TearSheetResponse)
+@router.get("/companies/{ticker}/tearsheet", response_model=TearSheetResponse, tags=["analytics"])
 def get_company_tearsheet(
     ticker: str,
     deduct_sbc: bool = Query(default=False),

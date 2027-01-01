@@ -34,9 +34,10 @@ GlassBox handles this cleanly across all three pillars:
 
 ## 3. Invested Capital, Leases & Negative Equity Guardrails
 
-- **Total Debt:** `Short-Term Debt + Long-Term Debt + Operating Lease Liability` (capturing ASC 842 on-balance-sheet lease commitments).
+- **Total Debt:** `Short-Term Debt + Long-Term Debt + Operating Lease Liability` (capturing ASC 842 on-balance-sheet lease commitments). To prevent double-counting current maturities, when `long_term_debt` resolves to an inclusive tag (`us-gaap:LongTermDebt` or `us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities`) and `short_term_debt` resolves purely to current maturities (`LongTermDebtCurrent` or `LongTermDebtAndCapitalLeaseObligationsCurrent`), the current-maturities line is excluded from the sum.
 - **Excess Cash (2% Rule):** `Excess Cash = max(0, Cash + Short-Term Investments - 0.02 × Revenue)`, reserving 2% of revenue as necessary operating cash rather than treating every dollar as surplus.
 - **Invested Capital:** `IC = Total Debt + Stockholders' Equity - Excess Cash`.
+- **Spot WACC Benchmark Disclosure:** Five-year ROIC vs. WACC trend charts compare each historical year's ROIC against **today's spot Damodaran WACC benchmark** across the 5-year window (not reconstructed historical risk-free rates or historical betas).
 - **Negative Equity & Invested Capital Guardrails:**
   - If `Average Stockholders' Equity ≤ 0` (e.g., `BA` FY2021–FY2024), DuPont `ROE` and `Financial Leverage` return `null` (`NOT_MEANINGFUL`).
   - If `Average Stockholders' Equity` is thinly positive causing `Financial Leverage > 50x` (e.g., `BA` FY2025 at `210.0x`), DuPont flags `CAUTION`.
@@ -78,3 +79,12 @@ Predicting next-quarter stock prices with LSTMs or technical-indicator classifie
 
 - **Year `N+1` Steady-State Terminal Value:** Follows Damodaran's reinvestment identity (`Rev_{N+1} = Rev_N × (1 + g_term)`, `Terminal Reinvestment = (Rev_{N+1} - Rev_N) / Sales-to-Capital`, capped at `90%` of positive `NOPAT_{N+1}` so extreme low-capital-efficiency overrides never yield negative perpetuity value).
 - **Exact Root-Finding:** Uses grid-bracketed `scipy.optimize.brentq` over `[-45%, +175%]` annual CAGR, reporting explicit `NOT_MEANINGFUL` diagnostics whenever non-positive margins or extreme expectations make convergence impossible without margin expansion.
+
+---
+
+## 7. Forensic Model Details (Beneish 1999 & Altman Z / Z'')
+
+- **Beneish M-Score (`TATA` & `AQI`):** Uses the standard Beneish (1999) total-accruals definition **`TATA = (Net Income_t - OCF_t) / Total Assets_t`**. Asset Quality Index (`AQI`) uses the standard two-term non-current asset approximation **`1 - (CA + PPE) / TA`** (excluding separate long-term marketable securities where not uniformly tagged across US-GAAP filers).
+- **Altman Z (Manufacturing) vs. Altman Z'' (Non-Manufacturing):**
+  - Public manufacturing firms (**`SIC 2000–3999`**): Original Altman Z (1968) — `1.2*X1 + 1.4*X2 + 3.3*X3 + 0.6*(MarketCap/TotalLiab) + 1.0*(Rev/TA)` (`> 2.99` Safe, `1.81–2.99` Grey, `< 1.81` Distress).
+  - Non-manufacturing `GENERAL_CORPORATE` firms (e.g., Retail, Software): **Altman Z''** — `6.56*X1 + 3.26*X2 + 6.72*X3 + 1.05*(BookEquity/TotalLiab)` (omitting `Sales/TA`, with cutoffs `> 2.60` Safe, `1.10–2.60` Grey, `< 1.10` Distress).

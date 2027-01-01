@@ -67,7 +67,8 @@ def init_db(db_path: Path | str) -> Path:
     path = Path(db_path)
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(path)) as conn:
+    with sqlite3.connect(str(path), timeout=15.0) as conn:
+        conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
         conn.executescript(SCHEMA_SQL)
@@ -77,9 +78,10 @@ def init_db(db_path: Path | str) -> Path:
 
 @contextmanager
 def get_connection(db_path: Path | str) -> Iterator[sqlite3.Connection]:
-    """Yield a sqlite3 connection with Row factory and foreign keys enabled."""
-    conn = sqlite3.connect(str(db_path))
+    """Yield a sqlite3 connection with Row factory, busy timeout, and foreign keys enabled."""
+    conn = sqlite3.connect(str(db_path), timeout=15.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000;")
     conn.execute("PRAGMA foreign_keys=ON;")
     try:
         yield conn

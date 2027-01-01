@@ -14,7 +14,6 @@ import type { AuditPayload, ForensicsResponse } from "@/lib/types";
 import {
   fmtCurrencyCompact,
   fmtDecimal,
-  fmtPercent,
   statusBadgeClasses,
 } from "@/lib/formatters";
 import { EChartBox } from "@/components/charts/EChartBox";
@@ -41,40 +40,41 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
 
   const bridge = data.cash_conversion_bridge;
 
-  // Waterfall chart option for Cash Conversion Bridge
+  // Custom [yStart, yEnd] waterfall geometry so negative steps render accurately across/below $0
   const waterfallOption = useMemo<EChartsOption>(() => {
     const steps = bridge?.steps ?? [];
     const labels: string[] = [];
-    const helper: (number | null)[] = [];
-    const positive: (number | null)[] = [];
-    const negative: (number | null)[] = [];
-    const totals: (number | null)[] = [];
+    // Tuple: [index, yStart, yEnd, rawStepValue, kindCode (0=total/sub, 1=inc, 2=dec)]
+    const barData: [number, number, number, number | null, number][] = [];
 
     let running = 0;
-    for (const s of steps) {
+    let yMin = 0;
+    let yMax = 0;
+
+    steps.forEach((s, idx) => {
       labels.push(s.label);
-      const val = s.value ?? 0;
+      const valB = s.value !== null ? s.value / 1e9 : null;
       if (s.step_type === "base" || s.step_type === "subtotal" || s.step_type === "total") {
-        helper.push(0);
-        positive.push(null);
-        negative.push(null);
-        totals.push(s.value !== null ? Number((s.value / 1e9).toFixed(2)) : null);
-        running = val;
+        const yEnd = valB ?? 0;
+        barData.push([idx, 0, yEnd, s.value, 0]);
+        running = yEnd;
+        yMin = Math.min(yMin, yEnd);
+        yMax = Math.max(yMax, yEnd);
       } else {
-        const start = Math.min(running, running + val);
-        const mag = Math.abs(val);
-        helper.push(Number((start / 1e9).toFixed(2)));
-        if (val >= 0) {
-          positive.push(Number((mag / 1e9).toFixed(2)));
-          negative.push(null);
-        } else {
-          positive.push(null);
-          negative.push(Number((mag / 1e9).toFixed(2)));
-        }
-        totals.push(null);
-        running += val;
+        const delta = valB ?? 0;
+        const yStart = running;
+        const yEnd = running + delta;
+        const kind = delta >= 0 ? 1 : 2;
+        barData.push([idx, yStart, yEnd, s.value, kind]);
+        running = yEnd;
+        yMin = Math.min(yMin, yStart, yEnd);
+        yMax = Math.max(yMax, yStart, yEnd);
       }
-    }
+    });
+
+    const span = Math.max(1, yMax - yMin);
+    const padTop = span * 0.14;
+    const padBottom = yMin < 0 ? span * 0.14 : 0;
 
     return {
       backgroundColor: "transparent",
@@ -97,74 +97,78 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
             </div>`;
         },
       },
-      grid: { left: 56, right: 20, top: 28, bottom: 52 },
+      grid: { left: 58, right: 20, top: 32, bottom: 56 },
       xAxis: {
         type: "category",
         data: labels,
         axisLabel: { color: pal.text, fontSize: 10, interval: 0, rotate: 16 },
-        axisLine: { lineStyle: { color: pal.axisLine } },
+        axisLine: { lineStyle: { color: pal.axisLine }, onZero: true },
       },
       yAxis: {
         type: "value",
         name: "$B",
+        min: Number((yMin - padBottom).toFixed(1)),
+        max: Number((yMax + padTop).toFixed(1)),
         nameTextStyle: { color: pal.text, fontSize: 10 },
-        axisLabel: { color: pal.text, fontSize: 10, formatter: (v: number) => `$${v}B` },
+        axisLabel: { color: pal.text, fontSize: 10, formatter: (v: number) => `$${v.toFixed(0)}B` },
         splitLine: { lineStyle: { color: pal.grid } },
       },
       series: [
         {
-          name: "Base",
-          type: "bar",
-          stack: "wf",
-          itemStyle: { color: "transparent" },
-          emphasis: { itemStyle: { color: "transparent" } },
-          data: helper,
-          silent: true,
-        },
-        {
-          name: "Subtotal/Total",
-          type: "bar",
-          stack: "wf",
-          data: totals,
-          barMaxWidth: 44,
-          itemStyle: { color: pal.blue, borderRadius: [3, 3, 0, 0] },
-          label: {
-            show: true,
-            position: "top",
-            color: pal.textStrong,
-            fontSize: 10,
-            formatter: (p) => (typeof p.value === "number" ? `$${p.value.toFixed(1)}B` : ""),
+          name: "Cash Bridge",
+          type: "custom",
+          renderItem: (_params, api) => {
+            const idx = Number(api.value(0));
+            const yStartVal = Number(api.value(1));
+            const yEndVal = Number(api.value(2));
+            const kind = Number(api.value(4));
+            const topVal = Math.max(yStartVal, yEndVal);
+            const botVal = Math.min(yStartVal, yEndVal);
+
+            const topPt = api.coord([idx, topVal]);
+            const botPt = api.coord([idx, botVal]);
+            const catWidth = api.size!([1, 0]) as number[];
+            const barWidth = Math.min(46, Math.max(18, catWidth[0] * 0.62));
+            const rawHeight = botPt[1] - topPt[1];
+            const height = Math.max(2, rawHeight);
+            const x = topPt[0] - barWidth / 2;
+            const y = topPt[1];
+
+            const fillColor =
+              kind === 0 ? pal.blue : kind === 1 ? pal.emerald : pal.crimson;
+            const deltaB = yEndVal - yStartVal;
+            const labelText =
+              kind === 0
+                ? `${yEndVal < 0 ? "-" : ""}$${Math.abs(yEndVal).toFixed(1)}B`
+                : `${deltaB >= 0 ? "+" : "-"}$${Math.abs(deltaB).toFixed(1)}B`;
+            const isBelow = (kind === 0 && yEndVal < 0) || (kind === 2 && deltaB < 0);
+
+            return {
+              type: "group",
+              children: [
+                {
+                  type: "rect",
+                  shape: { x, y, width: barWidth, height, r: 3 },
+                  style: { fill: fillColor },
+                },
+                {
+                  type: "text",
+                  style: {
+                    text: labelText,
+                    x: topPt[0],
+                    y: isBelow ? y + height + 11 : y - 6,
+                    textAlign: "center",
+                    textVerticalAlign: isBelow ? "top" : "bottom",
+                    fill: kind === 0 ? pal.textStrong : fillColor,
+                    fontSize: 10,
+                    fontFamily: "var(--font-jetbrains-mono)",
+                  },
+                },
+              ],
+            };
           },
-        },
-        {
-          name: "Increase",
-          type: "bar",
-          stack: "wf",
-          data: positive,
-          barMaxWidth: 44,
-          itemStyle: { color: pal.emerald, borderRadius: [3, 3, 0, 0] },
-          label: {
-            show: true,
-            position: "top",
-            color: pal.emerald,
-            fontSize: 10,
-            formatter: (p) => (typeof p.value === "number" ? `+$${p.value.toFixed(1)}B` : ""),
-          },
-        },
-        {
-          name: "Decrease",
-          type: "bar",
-          stack: "wf",
-          data: negative,
-          barMaxWidth: 44,
-          itemStyle: { color: pal.crimson, borderRadius: [3, 3, 0, 0] },
-          label: {
-            show: true,
-            position: "top",
-            color: pal.crimson,
-            fontSize: 10,
-            formatter: (p) => (typeof p.value === "number" ? `-$${p.value.toFixed(1)}B` : ""),
-          },
+          encode: { x: 0, y: [1, 2] },
+          data: barData,
         },
       ],
     };
@@ -335,7 +339,7 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
         <div className="gb-card p-4 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              Altman Z-Score
+              {data.altman_z.z_score.label.includes("Z''") ? "Altman Z''-Score" : "Altman Z-Score"}
             </span>
             <span
               className={`px-1.5 py-0.5 text-[10px] font-semibold rounded ${statusBadgeClasses(
@@ -349,7 +353,9 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
             <AuditedNumber metric={data.altman_z.z_score} onAudit={onAudit} />
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
-            &gt;2.99 Safe · &lt;1.81 Distress
+            {data.altman_z.z_score.label.includes("Z''")
+              ? ">2.60 Safe · <1.10 Distress (Non-Mfg)"
+              : ">2.99 Safe · <1.81 Distress (Mfg)"}
           </div>
         </div>
 
@@ -599,7 +605,7 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
                                   inputs: c.inputs,
                                 })
                               }
-                              className="border-b border-dotted border-transparent hover:border-[var(--accent-blue)] cursor-pointer"
+                              className="border-b border-dotted border-slate-500/50 hover:border-blue-400 cursor-pointer"
                             >
                               {c.value !== null ? fmtDecimal(c.value, 3) : "N/M"}
                             </button>
@@ -719,8 +725,6 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
         </div>
       </div>
 
-      {/* Unused formatter safeguard check */}
-      {false && fmtPercent(0)}
     </div>
   );
 }

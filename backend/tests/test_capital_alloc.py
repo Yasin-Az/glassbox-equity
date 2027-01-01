@@ -189,3 +189,29 @@ def test_bank_disables_roic_wacc():
     assert res.wacc_buildup.wacc.value is None
     assert res.roic_history[-1].status == "DISABLED_BY_GUARDRAIL"
     assert res.roic_history[-1].roic.value is None
+
+
+def test_compute_total_debt_no_double_count_current_maturities():
+    from app.analytics._helpers import compute_total_debt
+
+    st = _row("short_term_debt", 2024, 15.0)
+    st["raw_xbrl_tag"] = "us-gaap:LongTermDebtCurrent"
+    lt = _row("long_term_debt", 2024, 100.0)
+    lt["raw_xbrl_tag"] = "us-gaap:LongTermDebt"
+    ol = _row("operating_lease_liability", 2024, 5.0)
+    ol["raw_xbrl_tag"] = "us-gaap:OperatingLeaseLiability"
+
+    total, used_rows = compute_total_debt(
+        {"short_term_debt": st, "long_term_debt": lt, "operating_lease_liability": ol}
+    )
+    # Must NOT add st (15.0) on top of inclusive lt (100.0)
+    assert total == pytest.approx(105.0)
+    assert all(r["canonical_metric"] != "short_term_debt" for r in used_rows)
+
+    # When LT is noncurrent-only, ST current maturities MUST be included
+    lt_nc = dict(lt)
+    lt_nc["raw_xbrl_tag"] = "us-gaap:LongTermDebtNoncurrent"
+    total_nc, _ = compute_total_debt(
+        {"short_term_debt": st, "long_term_debt": lt_nc, "operating_lease_liability": ol}
+    )
+    assert total_nc == pytest.approx(120.0)

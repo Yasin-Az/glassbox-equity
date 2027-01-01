@@ -354,6 +354,7 @@ def _compute_beneish_year(
     ltd_t, ltd_p = _v(curr, "long_term_debt"), _v(prev, "long_term_debt")
     cl_t, cl_p = _v(curr, "current_liabilities"), _v(prev, "current_liabilities")
     ebit_t = _v(curr, "operating_income")
+    ni_t = _v(curr, "net_income")
     ocf_t = _v(curr, "operating_cash_flow")
 
     dsri = safe_div(safe_div(ar_t, rev_t), safe_div(ar_p, rev_p))
@@ -375,7 +376,7 @@ def _compute_beneish_year(
     lev_p = safe_div((ltd_p + cl_p) if None not in (ltd_p, cl_p) else None, ta_p)
     lvgi = safe_div(lev_t, lev_p)
 
-    tata = safe_div((ebit_t - ocf_t) if None not in (ebit_t, ocf_t) else None, ta_t)
+    tata = safe_div((ni_t - ocf_t) if None not in (ni_t, ocf_t) else None, ta_t)
 
     components = [
         BeneishComponent(
@@ -468,9 +469,9 @@ def _compute_beneish_year(
             key="TATA",
             label="Total Accruals to Total Assets",
             value=tata,
-            formula="(Operating Income_t - OCF_t) / TA_t",
+            formula="(Net Income_t - OCF_t) / TA_t",
             inputs=[
-                row_to_input_provenance("EBIT (t)", _r(curr, "operating_income"), cik),
+                row_to_input_provenance("NI (t)", _r(curr, "net_income"), cik),
                 row_to_input_provenance("OCF (t)", _r(curr, "operating_cash_flow"), cik),
                 row_to_input_provenance("TA (t)", _r(curr, "total_assets"), cik),
             ],
@@ -820,25 +821,48 @@ def _compute_piotroski(
     )
 
 
+def _is_manufacturing_sic(sic: str | None) -> bool:
+    """Original Altman Z-Score (1968) applies to public manufacturing firms (SIC 2000-3999)."""
+    if not sic:
+        return True
+    digits = "".join(ch for ch in str(sic) if ch.isdigit())
+    if not digits:
+        return True
+    code = int(digits)
+    return 2000 <= code <= 3999
+
+
 def _compute_altman_z(
     cik: str,
+    sic: str | None,
     fy_index: dict[int, dict[str, dict[str, Any]]],
     sorted_years: list[int],
     market_cap: float | None,
     guardrail: ModelGuardrailStatus,
 ) -> AltmanZResult:
     fy = sorted_years[-1] if sorted_years else None
+    is_mfg = _is_manufacturing_sic(sic)
+    model_label = (
+        "Altman Z-Score (Manufacturing)"
+        if is_mfg
+        else "Altman Z''-Score (Non-Manufacturing)"
+    )
+    model_formula = (
+        "1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBIT/TA) + 0.6*(MarketCap/TotalLiab) + 1.0*(Rev/TA)"
+        if is_mfg
+        else "6.56*(WC/TA) + 3.26*(RE/TA) + 6.72*(EBIT/TA) + 1.05*(BookEquity/TotalLiab)"
+    )
     if not guardrail.enabled:
         return AltmanZResult(
             fiscal_year=fy,
             status="DISABLED_BY_GUARDRAIL",
             z_score=AuditedMetric(
                 name="altman_z_score",
-                label="Altman Z-Score",
+                label=model_label,
                 value=None,
                 unit="score",
                 format_hint="decimal_2",
-                formula="1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBIT/TA) + 0.6*(MarketCap/TotalLiab) + 1.0*(Rev/TA)",
+                formula=model_formula,
                 status="DISABLED_BY_GUARDRAIL",
                 rationale=guardrail.reason,
                 not_meaningful_reason=guardrail.reason,
@@ -850,11 +874,11 @@ def _compute_altman_z(
             status="UNAVAILABLE",
             z_score=AuditedMetric(
                 name="altman_z_score",
-                label="Altman Z-Score",
+                label=model_label,
                 value=None,
                 unit="score",
                 format_hint="decimal_2",
-                formula="1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBIT/TA) + 0.6*(MarketCap/TotalLiab) + 1.0*(Rev/TA)",
+                formula=model_formula,
                 status="UNAVAILABLE",
             ),
         )
@@ -862,133 +886,226 @@ def _compute_altman_z(
     yf = fy_index[fy]
     ca_r, cl_r = yf.get("current_assets"), yf.get("current_liabilities")
     ta_r, re_r = yf.get("total_assets"), yf.get("retained_earnings")
-    ebit_r, tl_r, rev_r = yf.get("operating_income"), yf.get("total_liabilities"), yf.get("revenue")
+    ebit_r, tl_r = yf.get("operating_income"), yf.get("total_liabilities")
+    rev_r, eq_r = yf.get("revenue"), yf.get("stockholders_equity")
 
     ca, cl = val_of(ca_r), val_of(cl_r)
     ta, re = val_of(ta_r), val_of(re_r)
-    ebit, tl, rev = val_of(ebit_r), val_of(tl_r), val_of(rev_r)
+    ebit, tl = val_of(ebit_r), val_of(tl_r)
+    rev, eq = val_of(rev_r), val_of(eq_r)
 
     wc = (ca - cl) if (ca is not None and cl is not None) else None
     x1 = safe_div(wc, ta)
     x2 = safe_div(re, ta)
     x3 = safe_div(ebit, ta)
-    x4 = safe_div(market_cap, tl)
-    x5 = safe_div(rev, ta)
 
-    comps = [
-        AuditedMetric(
-            name="z_x1_wc_ta",
-            label="X1: WC / TA (weight 1.2)",
-            value=x1,
-            unit="ratio",
-            format_hint="decimal_2",
-            formula="(Current Assets - Current Liabilities) / Total Assets",
-            inputs=[
-                row_to_input_provenance("current_assets", ca_r, cik),
-                row_to_input_provenance("current_liabilities", cl_r, cik),
-                row_to_input_provenance("total_assets", ta_r, cik),
-            ],
-            status="OK" if x1 is not None else "UNAVAILABLE",
-        ),
-        AuditedMetric(
-            name="z_x2_re_ta",
-            label="X2: RE / TA (weight 1.4)",
-            value=x2,
-            unit="ratio",
-            format_hint="decimal_2",
-            formula="Retained Earnings / Total Assets",
-            inputs=[
-                row_to_input_provenance("retained_earnings", re_r, cik),
-                row_to_input_provenance("total_assets", ta_r, cik),
-            ],
-            status="OK" if x2 is not None else "UNAVAILABLE",
-        ),
-        AuditedMetric(
-            name="z_x3_ebit_ta",
-            label="X3: EBIT / TA (weight 3.3)",
-            value=x3,
-            unit="ratio",
-            format_hint="decimal_2",
-            formula="Operating Income / Total Assets",
-            inputs=[
-                row_to_input_provenance("operating_income", ebit_r, cik),
-                row_to_input_provenance("total_assets", ta_r, cik),
-            ],
-            status="OK" if x3 is not None else "UNAVAILABLE",
-        ),
-        AuditedMetric(
-            name="z_x4_mc_tl",
-            label="X4: Market Cap / Total Liabilities (weight 0.6)",
-            value=x4,
-            unit="ratio",
-            format_hint="decimal_2",
-            formula="Market Cap / Total Liabilities",
-            inputs=[
-                InputProvenance(
-                    label="market_cap",
-                    value=market_cap,
-                    unit="USD",
-                    source="MARKET_SNAPSHOT",
-                    missing_reason="Market cap unavailable from yfinance." if market_cap is None else None,
-                ),
-                row_to_input_provenance("total_liabilities", tl_r, cik),
-            ],
-            status="OK" if x4 is not None else "UNAVAILABLE",
-        ),
-        AuditedMetric(
-            name="z_x5_rev_ta",
-            label="X5: Revenue / TA (weight 1.0)",
-            value=x5,
-            unit="ratio",
-            format_hint="decimal_2",
-            formula="Revenue / Total Assets",
-            inputs=[
-                row_to_input_provenance("revenue", rev_r, cik),
-                row_to_input_provenance("total_assets", ta_r, cik),
-            ],
-            status="OK" if x5 is not None else "UNAVAILABLE",
-        ),
-    ]
-
-    if None in (x1, x2, x3, x4, x5):
-        return AltmanZResult(
-            fiscal_year=fy,
-            status="INCOMPLETE",
-            z_score=AuditedMetric(
-                name="altman_z_score",
-                label="Altman Z-Score",
-                value=None,
-                unit="score",
+    if is_mfg:
+        x4 = safe_div(market_cap, tl)
+        x5 = safe_div(rev, ta)
+        comps = [
+            AuditedMetric(
+                name="z_x1_wc_ta",
+                label="X1: WC / TA (weight 1.2)",
+                value=x1,
+                unit="ratio",
                 format_hint="decimal_2",
-                formula="1.2*X1 + 1.4*X2 + 3.3*X3 + 0.6*X4 + 1.0*X5",
-                status="INCOMPLETE",
-                not_meaningful_reason="One or more required inputs (including market cap) are unavailable.",
+                formula="(Current Assets - Current Liabilities) / Total Assets",
+                inputs=[
+                    row_to_input_provenance("current_assets", ca_r, cik),
+                    row_to_input_provenance("current_liabilities", cl_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x1 is not None else "UNAVAILABLE",
             ),
-            components=comps,
-        )
+            AuditedMetric(
+                name="z_x2_re_ta",
+                label="X2: RE / TA (weight 1.4)",
+                value=x2,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Retained Earnings / Total Assets",
+                inputs=[
+                    row_to_input_provenance("retained_earnings", re_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x2 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x3_ebit_ta",
+                label="X3: EBIT / TA (weight 3.3)",
+                value=x3,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Operating Income / Total Assets",
+                inputs=[
+                    row_to_input_provenance("operating_income", ebit_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x3 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x4_mc_tl",
+                label="X4: Market Cap / Total Liabilities (weight 0.6)",
+                value=x4,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Market Cap / Total Liabilities",
+                inputs=[
+                    InputProvenance(
+                        label="market_cap",
+                        value=market_cap,
+                        unit="USD",
+                        source="MARKET_SNAPSHOT",
+                        missing_reason="Market cap unavailable from yfinance." if market_cap is None else None,
+                    ),
+                    row_to_input_provenance("total_liabilities", tl_r, cik),
+                ],
+                status="OK" if x4 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x5_rev_ta",
+                label="X5: Revenue / TA (weight 1.0)",
+                value=x5,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Revenue / Total Assets",
+                inputs=[
+                    row_to_input_provenance("revenue", rev_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x5 is not None else "UNAVAILABLE",
+            ),
+        ]
 
-    z = 1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * x4 + 1.0 * x5  # type: ignore[operator]
-    if z > 2.99:
-        status, interp = "SAFE", "Safe Zone (> 2.99): low near-term bankruptcy distress risk."
-    elif z >= 1.81:
-        status, interp = "GREY", "Grey Zone (1.81 - 2.99): monitor balance-sheet leverage and margins."
+        if None in (x1, x2, x3, x4, x5):
+            return AltmanZResult(
+                fiscal_year=fy,
+                status="INCOMPLETE",
+                z_score=AuditedMetric(
+                    name="altman_z_score",
+                    label=model_label,
+                    value=None,
+                    unit="score",
+                    format_hint="decimal_2",
+                    formula=model_formula,
+                    status="INCOMPLETE",
+                    not_meaningful_reason="One or more required inputs (including market cap) are unavailable.",
+                ),
+                components=comps,
+            )
+
+        z = 1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * x4 + 1.0 * x5  # type: ignore[operator]
+        if z > 2.99:
+            status, interp = "SAFE", "Safe Zone (> 2.99): low near-term bankruptcy distress risk."
+        elif z >= 1.81:
+            status, interp = "GREY", "Grey Zone (1.81 - 2.99): monitor balance-sheet leverage and margins."
+        else:
+            status, interp = "DISTRESSED", "Distress Zone (< 1.81): elevated insolvency risk."
+        rationale = (
+            f"Original Altman Z-Score (1968) applied to manufacturing SIC {sic or 'N/A'} "
+            "(>2.99 Safe, 1.81-2.99 Grey, <1.81 Distress)."
+        )
     else:
-        status, interp = "DISTRESSED", "Distress Zone (< 1.81): elevated insolvency risk."
+        x4 = safe_div(eq, tl)
+        comps = [
+            AuditedMetric(
+                name="z_x1_wc_ta",
+                label="X1: WC / TA (weight 6.56)",
+                value=x1,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="(Current Assets - Current Liabilities) / Total Assets",
+                inputs=[
+                    row_to_input_provenance("current_assets", ca_r, cik),
+                    row_to_input_provenance("current_liabilities", cl_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x1 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x2_re_ta",
+                label="X2: RE / TA (weight 3.26)",
+                value=x2,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Retained Earnings / Total Assets",
+                inputs=[
+                    row_to_input_provenance("retained_earnings", re_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x2 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x3_ebit_ta",
+                label="X3: EBIT / TA (weight 6.72)",
+                value=x3,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Operating Income / Total Assets",
+                inputs=[
+                    row_to_input_provenance("operating_income", ebit_r, cik),
+                    row_to_input_provenance("total_assets", ta_r, cik),
+                ],
+                status="OK" if x3 is not None else "UNAVAILABLE",
+            ),
+            AuditedMetric(
+                name="z_x4_eq_tl",
+                label="X4: Book Equity / Total Liabilities (weight 1.05)",
+                value=x4,
+                unit="ratio",
+                format_hint="decimal_2",
+                formula="Stockholders' Equity / Total Liabilities",
+                inputs=[
+                    row_to_input_provenance("stockholders_equity", eq_r, cik),
+                    row_to_input_provenance("total_liabilities", tl_r, cik),
+                ],
+                status="OK" if x4 is not None else "UNAVAILABLE",
+            ),
+        ]
+
+        if None in (x1, x2, x3, x4):
+            return AltmanZResult(
+                fiscal_year=fy,
+                status="INCOMPLETE",
+                z_score=AuditedMetric(
+                    name="altman_z_score",
+                    label=model_label,
+                    value=None,
+                    unit="score",
+                    format_hint="decimal_2",
+                    formula=model_formula,
+                    status="INCOMPLETE",
+                    not_meaningful_reason="One or more required balance-sheet or operating inputs are unavailable.",
+                ),
+                components=comps,
+            )
+
+        z = 6.56 * x1 + 3.26 * x2 + 6.72 * x3 + 1.05 * x4  # type: ignore[operator]
+        if z > 2.60:
+            status, interp = "SAFE", "Safe Zone (> 2.60): low near-term bankruptcy distress risk."
+        elif z >= 1.10:
+            status, interp = "GREY", "Grey Zone (1.10 - 2.60): monitor balance-sheet leverage and margins."
+        else:
+            status, interp = "DISTRESSED", "Distress Zone (< 1.10): elevated insolvency risk."
+        rationale = (
+            f"Altman Z''-Score (non-manufacturing, omits Sales/TA) applied to SIC {sic or 'N/A'} "
+            "(>2.60 Safe, 1.10-2.60 Grey, <1.10 Distress)."
+        )
 
     return AltmanZResult(
         fiscal_year=fy,
         status=status,  # type: ignore[arg-type]
         z_score=AuditedMetric(
             name="altman_z_score",
-            label="Altman Z-Score",
+            label=model_label,
             value=z,
             unit="score",
             format_hint="decimal_2",
-            formula="1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBIT/TA) + 0.6*(MarketCap/TotalLiab) + 1.0*(Rev/TA)",
+            formula=model_formula,
             inputs=[InputProvenance(label=c.name, value=c.value, source="DERIVED", formula_note=c.formula) for c in comps],
             status=status,  # type: ignore[arg-type]
             interpretation=interp,
-            rationale="Public-company Altman Z-Score (>2.99 Safe, 1.81-2.99 Grey, <1.81 Distress).",
+            rationale=rationale,
         ),
         components=comps,
     )
@@ -1178,7 +1295,7 @@ def compute_forensics(
         beneish_latest = beneish_history[-1] if beneish_history else None
 
     piotroski = _compute_piotroski(cik, fy_index, sorted_years)
-    altman_z = _compute_altman_z(cik, fy_index, sorted_years, market_cap, guardrails["altman_z_score"])
+    altman_z = _compute_altman_z(cik, sic, fy_index, sorted_years, market_cap, guardrails["altman_z_score"])
     dupont_5y = _compute_dupont_5y(cik, fy_index, sorted_years)
 
     return ForensicsResponse(
