@@ -12,6 +12,7 @@ from app.analytics._helpers import (
     compute_effective_tax_rate,
     compute_excess_cash,
     compute_total_debt,
+    get_country_risk,
     lookup_synthetic_rating,
     row_to_input_provenance,
     safe_div,
@@ -156,8 +157,9 @@ def compute_wacc_buildup(
     erp: float = DEFAULT_ERP,
     guardrail_enabled: bool = True,
     guardrail_reason: str | None = None,
+    country: str = "US",
 ) -> WACCBuildUp:
-    """Compute Damodaran-style WACC using FRED DGS10, clamped Beta, and Synthetic Credit Ratings."""
+    """Compute Damodaran-style WACC using FRED DGS10, clamped Beta, CRP, and Synthetic Credit Ratings."""
     if not guardrail_enabled:
         def _disabled(name: str, label: str, unit: str = "pct", fmt: str = "percent") -> AuditedMetric:
             return AuditedMetric(
@@ -176,18 +178,32 @@ def compute_wacc_buildup(
             status="DISABLED_BY_GUARDRAIL",
             risk_free_rate=_disabled("risk_free_rate", "Risk-Free Rate (DGS10)"),
             erp=_disabled("erp", "Equity Risk Premium"),
+            country_default_spread=0.0,
+            country_risk_premium=_disabled("country_risk_premium", "Country Risk Premium (CRP)"),
             raw_beta=raw_beta,
             beta_used=_disabled("beta_used", "Beta (used)", "multiple", "decimal_2"),
             cost_of_equity=_disabled("cost_of_equity", "Cost of Equity (Ke)"),
             interest_coverage=_disabled("interest_coverage", "Interest Coverage", "multiple", "decimal_2"),
             cost_of_debt_pretax=_disabled("cost_of_debt_pretax", "Pre-Tax Cost of Debt (Kd)"),
-            statutory_tax_rate=_disabled("statutory_tax_rate", "US Statutory Tax Rate"),
+            statutory_tax_rate=_disabled("statutory_tax_rate", "Statutory Tax Rate"),
             cost_of_debt_aftertax=_disabled("cost_of_debt_aftertax", "After-Tax Cost of Debt"),
             equity_weight=_disabled("equity_weight", "Equity Weight (E/(E+D))"),
             debt_weight=_disabled("debt_weight", "Debt Weight (D/(E+D))"),
             wacc=_disabled("wacc", "WACC"),
             rating_basis_note=guardrail_reason,
         )
+
+    country_code = (country or "US").upper().strip()
+    cr = get_country_risk(country_code)
+    cds = float(cr["country_default_spread"])
+    crp = float(cr["country_risk_premium"])
+    stat_tax = float(cr["statutory_tax_rate"])
+    cr_name = str(cr["name"])
+    cr_rating = str(cr["moodys_rating"])
+    crp_note = (
+        f"Damodaran sovereign CRP for {cr_name} (Moody's {cr_rating}): "
+        f"default spread {cds * 100:.2f}%, equity-volatility-scaled CRP {crp * 100:.2f}%."
+    )
 
     if dgs10_pct is None:
         rf = None
@@ -208,7 +224,7 @@ def compute_wacc_buildup(
             else f"Raw 5Y beta = {raw_beta:.2f} (within [0.30, 2.50])."
         )
 
-    ke = (rf + beta_used * erp) if rf is not None else None
+    ke = (rf + beta_used * erp + crp) if rf is not None else None
 
     # Latest debt / cash / EBIT / interest expense (prefer TTM, fallback to latest FY)
     latest_fy = sorted_years[-1] if sorted_years else None
@@ -273,8 +289,8 @@ def compute_wacc_buildup(
                 rating, default_spread = "A", 0.0107
                 rating_note = "Standalone interest_expense unavailable across history; conservative A spread (+1.07%) applied."
 
-    kd_pretax = (rf + default_spread) if rf is not None else None
-    kd_aftertax = (kd_pretax * (1.0 - STATUTORY_TAX_RATE)) if kd_pretax is not None else None
+    kd_pretax = (rf + cds + default_spread) if rf is not None else None
+    kd_aftertax = (kd_pretax * (1.0 - stat_tax)) if kd_pretax is not None else None
 
     # Capital weights: Market Cap (E) vs Total Debt (D)
     equity_val = market_cap
@@ -334,6 +350,26 @@ def compute_wacc_buildup(
             inputs=[InputProvenance(label="ERP", value=erp, unit="pct", source="ASSUMPTION")],
             status="OK",
         ),
+        country_default_spread=cds,
+        country_risk_premium=AuditedMetric(
+            name="country_risk_premium",
+            label="Country Risk Premium (CRP)",
+            value=crp,
+            unit="pct",
+            format_hint="percent",
+            formula=f"Damodaran sovereign CRP ({cr_name}, Moody's {cr_rating})",
+            inputs=[
+                InputProvenance(
+                    label=f"CRP ({country_code})",
+                    value=crp,
+                    unit="pct",
+                    source="ASSUMPTION",
+                    formula_note=crp_note,
+                )
+            ],
+            status="OK",
+            rationale=crp_note,
+        ),
         raw_beta=raw_beta,
         beta_used=AuditedMetric(
             name="beta_used",
@@ -352,13 +388,19 @@ def compute_wacc_buildup(
             value=ke,
             unit="pct",
             format_hint="percent",
-            formula="Rf + Beta_used * ERP",
+            formula="Rf + Beta_used * ERP" if crp == 0.0 else f"Rf + Beta_used * ERP + CRP ({crp * 100:.2f}%)",
             inputs=[
                 InputProvenance(label="Rf", value=rf, source="FRED"),
                 InputProvenance(label="Beta_used", value=beta_used, source="DERIVED"),
                 InputProvenance(label="ERP", value=erp, source="ASSUMPTION"),
+                *(
+                    [InputProvenance(label=f"CRP ({country_code})", value=crp, unit="pct", source="ASSUMPTION", formula_note=crp_note)]
+                    if crp != 0.0
+                    else []
+                ),
             ],
             status="OK" if ke is not None else "UNAVAILABLE",
+            rationale=crp_note if crp != 0.0 else None,
         ),
         interest_coverage=AuditedMetric(
             name="interest_coverage",
@@ -379,9 +421,18 @@ def compute_wacc_buildup(
             value=kd_pretax,
             unit="pct",
             format_hint="percent",
-            formula=f"Rf + Default Spread ({rating}: +{default_spread * 100:.2f}%)",
+            formula=(
+                f"Rf + Default Spread ({rating}: +{default_spread * 100:.2f}%)"
+                if cds == 0.0
+                else f"Rf + Country Default Spread ({country_code}: +{cds * 100:.2f}%) + Company Spread ({rating}: +{default_spread * 100:.2f}%)"
+            ),
             inputs=[
                 InputProvenance(label="Rf", value=rf, source="FRED"),
+                *(
+                    [InputProvenance(label=f"Sovereign Spread ({country_code})", value=cds, unit="pct", source="ASSUMPTION", formula_note=crp_note)]
+                    if cds != 0.0
+                    else []
+                ),
                 InputProvenance(
                     label=f"Damodaran Spread ({rating})",
                     value=default_spread,
@@ -390,15 +441,19 @@ def compute_wacc_buildup(
                 ),
             ],
             status="OK" if kd_pretax is not None else "UNAVAILABLE",
-            rationale=rating_note,
+            rationale=f"{rating_note} {crp_note}" if cds != 0.0 else rating_note,
         ),
         statutory_tax_rate=AuditedMetric(
             name="statutory_tax_rate",
-            label="US Statutory Tax Rate",
-            value=STATUTORY_TAX_RATE,
+            label="US Statutory Tax Rate" if country_code == "US" else f"{cr_name} Statutory Tax Rate",
+            value=stat_tax,
             unit="pct",
             format_hint="percent",
-            formula="21% US Federal corporate statutory tax rate",
+            formula=(
+                "21% US Federal corporate statutory tax rate"
+                if country_code == "US"
+                else f"{stat_tax * 100:.0f}% {cr_name} corporate statutory tax rate"
+            ),
             status="OK",
         ),
         cost_of_debt_aftertax=AuditedMetric(
@@ -407,7 +462,7 @@ def compute_wacc_buildup(
             value=kd_aftertax,
             unit="pct",
             format_hint="percent",
-            formula="Kd_pretax * (1 - 0.21)",
+            formula=f"Kd_pretax * (1 - {stat_tax:.2f})",
             status="OK" if kd_aftertax is not None else "UNAVAILABLE",
         ),
         equity_weight=AuditedMetric(
@@ -438,7 +493,7 @@ def compute_wacc_buildup(
             value=wacc,
             unit="pct",
             format_hint="percent",
-            formula="(E/(E+D))*Ke + (D/(E+D))*Kd_pretax*(1 - 0.21)",
+            formula=f"(E/(E+D))*Ke + (D/(E+D))*Kd_pretax*(1 - {stat_tax:.2f})",
             inputs=[
                 InputProvenance(label="Ke", value=ke, source="DERIVED"),
                 InputProvenance(label="Kd_aftertax", value=kd_aftertax, source="DERIVED"),
@@ -446,7 +501,11 @@ def compute_wacc_buildup(
                 InputProvenance(label="Debt Weight", value=w_d, source="DERIVED"),
             ],
             status="OK" if wacc is not None else "UNAVAILABLE",
-            rationale=f"Synthetic rating {rating} (+{default_spread * 100:.2f}% spread). {rf_note}",
+            rationale=(
+                f"Synthetic rating {rating} (+{default_spread * 100:.2f}% spread). {rf_note}"
+                if crp == 0.0
+                else f"Includes {cr_name} CRP (+{crp * 100:.2f}%) and sovereign default spread (+{cds * 100:.2f}%). Synthetic rating {rating} (+{default_spread * 100:.2f}%). {rf_note}"
+            ),
         ),
         rating_basis_note=rating_note,
     )
@@ -459,6 +518,7 @@ def _compute_roic_history(
     wacc_buildup: WACCBuildUp,
     guardrail_enabled: bool,
     guardrail_reason: str | None,
+    statutory_tax_rate: float = STATUTORY_TAX_RATE,
 ) -> list[ROICYearResult]:
     results: list[ROICYearResult] = []
     target_years = sorted_years[-5:]
@@ -510,7 +570,7 @@ def _compute_roic_history(
         ebt_r = curr.get("pretax_income")
         eq_r = curr.get("stockholders_equity")
 
-        etr, etr_note = compute_effective_tax_rate(tax_r, ebt_r)
+        etr, etr_note = compute_effective_tax_rate(tax_r, ebt_r, statutory_fallback=statutory_tax_rate)
         ebit = val_of(ebit_r)
         nopat = (ebit * (1.0 - etr)) if ebit is not None else None
 
@@ -569,7 +629,7 @@ def _compute_roic_history(
                     value=etr,
                     unit="pct",
                     format_hint="percent",
-                    formula="clamp(Income Tax / Pretax Income, 0%, 35%) else 21%",
+                    formula=f"clamp(Income Tax / Pretax Income, 0%, 35%) else {statutory_tax_rate * 100:.0f}%",
                     status="OK",
                     rationale=etr_note,
                 ),
@@ -749,6 +809,10 @@ def compute_capital_allocation(
     guardrails = build_guardrail_statuses(sector, sic)
     roic_guard = guardrails["standard_roic_wacc"]
 
+    country = str(company.get("country") or "US")
+    cr = get_country_risk(country)
+    stat_tax = float(cr["statutory_tax_rate"])
+
     scorecard = _build_scorecard(cik, fy_index, sorted_years)
     wacc_buildup = compute_wacc_buildup(
         cik=cik,
@@ -762,6 +826,7 @@ def compute_capital_allocation(
         erp=erp,
         guardrail_enabled=roic_guard.enabled,
         guardrail_reason=roic_guard.reason,
+        country=country,
     )
     roic_history = _compute_roic_history(
         cik=cik,
@@ -770,6 +835,7 @@ def compute_capital_allocation(
         wacc_buildup=wacc_buildup,
         guardrail_enabled=roic_guard.enabled,
         guardrail_reason=roic_guard.reason,
+        statutory_tax_rate=stat_tax,
     )
     ccc_history = _compute_ccc_history(cik, fy_index, sorted_years)
 

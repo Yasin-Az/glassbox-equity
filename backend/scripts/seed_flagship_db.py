@@ -34,6 +34,9 @@ FLAGSHIP_TICKERS = (
     "XOM",
     "UNH",
     "BA",
+    "TSM",
+    "UMC",
+    "ASX",
 )
 
 CORE_INDUSTRIAL_ITEMS = (

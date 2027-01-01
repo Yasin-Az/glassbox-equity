@@ -59,6 +59,10 @@ export interface CompanyProfile {
   sic: string | null;
   sic_description: string | null;
   sector_category: SectorCategory;
+  country: string;
+  accounting_standard: string;
+  reporting_currency: string;
+  adr_ratio: number;
   fiscal_year_end_mmdd: string | null;
   last_synced_at: string | null;
   price: number | null;
@@ -73,6 +77,10 @@ export interface CachedCompanySummary {
   name: string;
   sic: string | null;
   sector_category: SectorCategory;
+  country: string;
+  accounting_standard: string;
+  reporting_currency: string;
+  adr_ratio: number;
   last_synced_at: string | null;
   fy_count: number;
   latest_fy: number | null;
@@ -291,6 +299,8 @@ export interface WACCBuildUp {
   status: MetricStatus;
   risk_free_rate: AuditedMetric;
   erp: AuditedMetric;
+  country_default_spread?: number | null;
+  country_risk_premium?: AuditedMetric | null;
   raw_beta: number | null;
   beta_used: AuditedMetric;
   cost_of_equity: AuditedMetric;
@@ -438,6 +448,10 @@ export interface PeerComparisonRow {
   name: string | null;
   sector_category: SectorCategory | null;
   sic: string | null;
+  country: string;
+  accounting_standard: string;
+  reporting_currency: string;
+  adr_ratio: number;
   status: "OK" | "GUARDRAIL_PARTIAL" | "NOT_CACHED";
   price: number | null;
   market_cap: number | null;
@@ -486,6 +500,10 @@ export interface TearSheetResponse {
   sic: string | null;
   sic_description: string | null;
   sector_category: SectorCategory;
+  country: string;
+  accounting_standard: string;
+  reporting_currency: string;
+  adr_ratio: number;
   fiscal_year_end_mmdd: string | null;
   last_synced_at: string | null;
   deduct_sbc: boolean;

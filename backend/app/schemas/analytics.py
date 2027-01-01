@@ -208,6 +208,8 @@ class WACCBuildUp(BaseModel):
     synthetic_credit_rating: str | None = None
     default_spread: float | None = None
     cost_of_debt_pretax: AuditedMetric
+    country_default_spread: float = 0.0
+    country_risk_premium: AuditedMetric | None = None
     statutory_tax_rate: AuditedMetric
     cost_of_debt_aftertax: AuditedMetric
     equity_weight: AuditedMetric
@@ -342,6 +344,10 @@ class PeerComparisonRow(BaseModel):
     name: str | None = None
     sector_category: SectorCategory | None = None
     sic: str | None = None
+    country: str = "US"
+    accounting_standard: str = "US-GAAP"
+    reporting_currency: str = "USD"
+    adr_ratio: float = 1.0
     status: Literal["OK", "GUARDRAIL_PARTIAL", "NOT_CACHED"] = "OK"
     price: float | None = None
     market_cap: float | None = None
@@ -392,6 +398,10 @@ class TearSheetResponse(BaseModel):
     sector_category: SectorCategory
     fiscal_year_end_mmdd: str | None = None
     last_synced_at: str | None = None
+    country: str = "US"
+    accounting_standard: str = "US-GAAP"
+    reporting_currency: str = "USD"
+    adr_ratio: float = 1.0
     deduct_sbc: bool
     price: float | None = None
     market_cap: float | None = None

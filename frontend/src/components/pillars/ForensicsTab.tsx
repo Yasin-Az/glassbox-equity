@@ -53,15 +53,20 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
 
     steps.forEach((s, idx) => {
       labels.push(s.label);
-      const valB = s.value !== null ? s.value / 1e9 : null;
+      if (s.value === null) {
+        // Mark missing step with kindCode = -1 so renderItem skips drawing a $0.0B bar
+        barData.push([idx, running, running, null, -1]);
+        return;
+      }
+      const valB = s.value / 1e9;
       if (s.step_type === "base" || s.step_type === "subtotal" || s.step_type === "total") {
-        const yEnd = valB ?? 0;
+        const yEnd = valB;
         barData.push([idx, 0, yEnd, s.value, 0]);
         running = yEnd;
         yMin = Math.min(yMin, yEnd);
         yMax = Math.max(yMax, yEnd);
       } else {
-        const delta = valB ?? 0;
+        const delta = valB;
         const yStart = running;
         const yEnd = running + delta;
         const kind = delta >= 0 ? 1 : 2;
@@ -121,7 +126,32 @@ export function ForensicsTab({ data, deductSbc, onAudit }: ForensicsTabProps) {
             const idx = Number(api.value(0));
             const yStartVal = Number(api.value(1));
             const yEndVal = Number(api.value(2));
+            const rawVal = api.value(3);
             const kind = Number(api.value(4));
+
+            if (
+              kind === -1 ||
+              rawVal === null ||
+              rawVal === undefined ||
+              (typeof rawVal === "number" && Number.isNaN(rawVal))
+            ) {
+              const zeroPt = api.coord([idx, 0]);
+              return {
+                type: "text",
+                style: {
+                  text: "N/A",
+                  x: zeroPt[0],
+                  y: zeroPt[1] - 8,
+                  textAlign: "center",
+                  textVerticalAlign: "bottom",
+                  fill: pal.text,
+                  fontSize: 10,
+                  fontFamily: "var(--font-jetbrains-mono)",
+                  opacity: 0.7,
+                },
+              };
+            }
+
             const topVal = Math.max(yStartVal, yEndVal);
             const botVal = Math.min(yStartVal, yEndVal);
 

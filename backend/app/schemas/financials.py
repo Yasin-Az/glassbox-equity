@@ -49,6 +49,10 @@ class CompanyProfile(BaseModel):
     sector_category: SectorCategory
     fiscal_year_end_mmdd: str | None = None
     last_synced_at: str | None = None
+    country: str = "US"
+    accounting_standard: str = "US-GAAP"
+    reporting_currency: str = "USD"
+    adr_ratio: float = 1.0
     price: float | None = None
     market_cap: float | None = None
     beta: float | None = None
@@ -61,6 +65,10 @@ class CachedCompanySummary(BaseModel):
     name: str
     sic: str | None = None
     sector_category: SectorCategory
+    country: str = "US"
+    accounting_standard: str = "US-GAAP"
+    reporting_currency: str = "USD"
+    adr_ratio: float = 1.0
     last_synced_at: str | None = None
     fy_count: int = 0
     latest_fy: int | None = None

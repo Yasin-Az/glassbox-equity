@@ -13,6 +13,7 @@ from app.analytics._helpers import (
     compute_effective_tax_rate,
     compute_excess_cash,
     compute_total_debt,
+    get_country_risk,
     row_to_input_provenance,
     safe_div,
     val_of,
@@ -180,6 +181,9 @@ def compute_reverse_dcf(
             diagnostic_note=dcf_guard.reason,
         )
 
+    country = str(company.get("country") or "US")
+    stat_tax = float(get_country_risk(country)["statutory_tax_rate"])
+
     wacc_buildup = compute_wacc_buildup(
         cik=cik,
         fy_index=fy_index,
@@ -191,6 +195,7 @@ def compute_reverse_dcf(
         raw_beta=raw_beta,
         erp=req.erp,
         guardrail_enabled=True,
+        country=country,
     )
 
     latest_fy = sorted_years[-1] if sorted_years else None
@@ -205,7 +210,7 @@ def compute_reverse_dcf(
     rev_0 = val_of(rev_r)
     ebit_0 = val_of(ebit_r)
     sbc_0 = val_of(sbc_r)
-    tax_rate, tax_note = compute_effective_tax_rate(tax_r, ebt_r)
+    tax_rate, tax_note = compute_effective_tax_rate(tax_r, ebt_r, statutory_fallback=stat_tax)
 
     total_debt, debt_rows = compute_total_debt(latest_facts)
     excess_cash, total_cash, cash_rows = compute_excess_cash(latest_facts)
@@ -484,7 +489,7 @@ def compute_reverse_dcf(
             value=tax_rate,
             unit="pct",
             format_hint="percent",
-            formula="clamp(Tax / EBT, 0%, 35%) else 21%",
+            formula=f"clamp(Tax / EBT, 0%, 35%) else {stat_tax * 100:.0f}%",
             status="OK",
             rationale=tax_note,
         ),

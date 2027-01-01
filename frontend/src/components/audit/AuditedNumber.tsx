@@ -109,7 +109,7 @@ export function AuditedNumber({
     <button
       type="button"
       onClick={handleFactClick}
-      title="Click to inspect raw US-GAAP XBRL tag and filing archive"
+      title="Click to inspect raw SEC XBRL tag and filing archive"
       className={`inline-flex items-center font-mono tabular-nums cursor-pointer transition-colors rounded px-0.5 -mx-0.5 border-b border-dotted border-slate-500/50 hover:border-blue-400 hover:bg-[var(--accent-blue)]/8 focus:outline-none ${
         f.value === null ? "text-[var(--text-muted)]" : ""
       } ${className}`}

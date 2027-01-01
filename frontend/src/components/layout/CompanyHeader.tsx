@@ -47,6 +47,20 @@ export function CompanyHeader({ profile, enterpriseValue, macro }: CompanyHeader
             >
               {profile.sector_category.replace(/_/g, " ")}
             </span>
+            {profile.accounting_standard === "IFRS" ? (
+              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded border bg-cyan-500/10 border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
+                IFRS · 20-F · {profile.country} ({profile.reporting_currency}→USD)
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded border bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                US-GAAP · 10-K · {profile.country || "US"}
+              </span>
+            )}
+            {profile.adr_ratio && profile.adr_ratio !== 1 && (
+              <span className="px-2 py-0.5 text-[10px] font-mono font-medium rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]">
+                1 ADR = {profile.adr_ratio} Ord.
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-[var(--text-secondary)]">

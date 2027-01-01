@@ -8,6 +8,9 @@ import { AuditedNumber } from "@/components/audit/AuditedNumber";
 interface StatementsTabProps {
   annual: FinancialsResponse;
   ttm: FinancialsResponse | null;
+  accountingStandard?: string;
+  reportingCurrency?: string;
+  country?: string;
   onAudit: (payload: AuditPayload) => void;
 }
 
@@ -19,8 +22,16 @@ const SECTION_LABELS: Record<StatementKey, string> = {
   cash_flow: "Cash Flow Statement (7)",
 };
 
-export function StatementsTab({ annual, ttm, onAudit }: StatementsTabProps) {
+export function StatementsTab({
+  annual,
+  ttm,
+  accountingStandard = "US-GAAP",
+  reportingCurrency = "USD",
+  country = "US",
+  onAudit,
+}: StatementsTabProps) {
   const [section, setSection] = useState<StatementKey>("income_statement");
+  const isIfrs = accountingStandard === "IFRS";
 
   // Oldest -> newest + TTM
   const fyCols = [...annual.periods].reverse();
@@ -37,7 +48,9 @@ export function StatementsTab({ annual, ttm, onAudit }: StatementsTabProps) {
             Audited Canonical Financial Statements (5Y FY + TTM)
           </h2>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Click any cell to inspect its exact raw SEC US-GAAP XBRL tag, filing date, and archive link.
+            {isIfrs
+              ? `Click any cell to inspect its exact SEC ifrs-full 20-F tag, original ${reportingCurrency} amount, FX rate, and archive link.`
+              : "Click any cell to inspect its exact raw SEC US-GAAP XBRL tag, filing date, and archive link."}
           </p>
         </div>
 
@@ -59,6 +72,16 @@ export function StatementsTab({ annual, ttm, onAudit }: StatementsTabProps) {
         </div>
       </div>
 
+      {isIfrs && (
+        <div className="px-5 py-2 border-b border-cyan-500/25 bg-cyan-500/8 text-[11px] text-cyan-800 dark:text-cyan-200">
+          <span className="font-semibold">IAS 21 Cross-Border Translation ({country} · 20-F):</span>{" "}
+          Figures are translated from <span className="font-mono">{reportingCurrency} → USD</span>{" "}
+          using fiscal-year-average FX for Income Statement &amp; Cash Flow items and period-end spot FX
+          for Balance Sheet items (<span className="font-mono">FRED DEXTAUS</span>). Click any cell to
+          inspect the original {reportingCurrency} amount and exact FX rate.
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full text-xs font-mono tabular-nums">
           <thead className="bg-[var(--bg-elevated)]/60 border-b border-[var(--border-subtle)]">
@@ -77,7 +100,7 @@ export function StatementsTab({ annual, ttm, onAudit }: StatementsTabProps) {
                 </th>
               ))}
               <th className="py-2.5 px-4 text-left font-sans font-semibold whitespace-nowrap">
-                Latest FY XBRL Tag
+                {isIfrs ? "Latest FY IFRS Tag" : "Latest FY XBRL Tag"}
               </th>
             </tr>
           </thead>

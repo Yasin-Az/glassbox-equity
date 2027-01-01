@@ -15,9 +15,10 @@ import { EChartBox } from "@/components/charts/EChartBox";
 import { getChartPalette, useTheme } from "@/components/layout/ThemeProvider";
 
 const PRESETS: { label: string; tickers: string[] }[] = [
+  { label: "Global Semis (TW vs US)", tickers: ["TSM", "UMC", "ASX", "NVDA", "INTC"] },
   { label: "Big Tech", tickers: ["AAPL", "MSFT", "GOOGL", "META"] },
   { label: "Retail", tickers: ["WMT", "COST", "AMZN"] },
-  { label: "Semis", tickers: ["NVDA", "INTC"] },
+  { label: "Semis (US)", tickers: ["NVDA", "INTC"] },
   { label: "Financials", tickers: ["JPM", "BAC"] },
   { label: "Industrials & Energy", tickers: ["TSLA", "BA", "CVX"] },
   { label: "Healthcare + Mega", tickers: ["UNH", "AAPL", "MSFT", "CVX"] },
@@ -340,6 +341,11 @@ export function PeersTab({ activeTicker, deductSbc, onSelectTicker }: PeersTabPr
                           <span className="font-mono font-semibold text-[var(--accent-blue)] group-hover:underline">
                             {row.ticker}
                           </span>
+                          {(row.accounting_standard === "IFRS" || (row.country && row.country !== "US")) && (
+                            <span className="px-1.5 py-px rounded text-[9px] font-mono font-semibold bg-cyan-500/12 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
+                              {row.accounting_standard}·{row.country}
+                            </span>
+                          )}
                           {isLockedBank && (
                             <span title="Bank/Financial guardrail active">
                               <Lock className="w-3 h-3 text-amber-500" />

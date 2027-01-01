@@ -30,13 +30,22 @@ class FinancialRepository:
     # Companies
     # ------------------------------------------------------------------
     def upsert_company(self, company: dict[str, Any]) -> None:
+        payload = {
+            **company,
+            "country": company.get("country") or "US",
+            "accounting_standard": company.get("accounting_standard") or "US-GAAP",
+            "reporting_currency": company.get("reporting_currency") or "USD",
+            "adr_ratio": float(company.get("adr_ratio") if company.get("adr_ratio") is not None else 1.0),
+        }
         sql = """
         INSERT INTO companies (
             cik, ticker, name, sic, sic_description,
-            sector_category, fiscal_year_end_mmdd, last_synced_at
+            sector_category, fiscal_year_end_mmdd, last_synced_at,
+            country, accounting_standard, reporting_currency, adr_ratio
         ) VALUES (
             :cik, :ticker, :name, :sic, :sic_description,
-            :sector_category, :fiscal_year_end_mmdd, :last_synced_at
+            :sector_category, :fiscal_year_end_mmdd, :last_synced_at,
+            :country, :accounting_standard, :reporting_currency, :adr_ratio
         )
         ON CONFLICT(cik) DO UPDATE SET
             ticker = excluded.ticker,
@@ -45,10 +54,14 @@ class FinancialRepository:
             sic_description = excluded.sic_description,
             sector_category = excluded.sector_category,
             fiscal_year_end_mmdd = excluded.fiscal_year_end_mmdd,
-            last_synced_at = excluded.last_synced_at
+            last_synced_at = excluded.last_synced_at,
+            country = excluded.country,
+            accounting_standard = excluded.accounting_standard,
+            reporting_currency = excluded.reporting_currency,
+            adr_ratio = excluded.adr_ratio
         """
         with get_connection(self.db_path) as conn:
-            conn.execute(sql, company)
+            conn.execute(sql, payload)
 
     def get_company_by_ticker(self, ticker: str) -> dict[str, Any] | None:
         with get_connection(self.db_path) as conn:

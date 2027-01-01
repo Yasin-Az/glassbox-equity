@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS companies (
     sic_description TEXT,
     sector_category TEXT NOT NULL,
     fiscal_year_end_mmdd TEXT,
-    last_synced_at TEXT
+    last_synced_at TEXT,
+    country TEXT NOT NULL DEFAULT 'US',
+    accounting_standard TEXT NOT NULL DEFAULT 'US-GAAP',
+    reporting_currency TEXT NOT NULL DEFAULT 'USD',
+    adr_ratio REAL NOT NULL DEFAULT 1.0
 );
 
 CREATE TABLE IF NOT EXISTS financial_facts (
@@ -62,6 +66,22 @@ CREATE TABLE IF NOT EXISTS market_snapshots (
 """
 
 
+_COMPANY_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("country", "TEXT NOT NULL DEFAULT 'US'"),
+    ("accounting_standard", "TEXT NOT NULL DEFAULT 'US-GAAP'"),
+    ("reporting_currency", "TEXT NOT NULL DEFAULT 'USD'"),
+    ("adr_ratio", "REAL NOT NULL DEFAULT 1.0"),
+)
+
+
+def _migrate_companies_table(conn: sqlite3.Connection) -> None:
+    """Safely add cross-border ADR columns to pre-existing SQLite databases."""
+    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(companies)").fetchall()}
+    for col_name, col_def in _COMPANY_MIGRATIONS:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE companies ADD COLUMN {col_name} {col_def};")
+
+
 def init_db(db_path: Path | str) -> Path:
     """Ensure parent directory exists and initialize the SQLite schema."""
     path = Path(db_path)
@@ -72,6 +92,7 @@ def init_db(db_path: Path | str) -> Path:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
         conn.executescript(SCHEMA_SQL)
+        _migrate_companies_table(conn)
         conn.commit()
     return path
 

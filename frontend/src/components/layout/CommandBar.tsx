@@ -156,6 +156,11 @@ export function CommandBar({
                 }`}
               >
                 {co.ticker}
+                {co.country && co.country !== "US" && (
+                  <span className="ml-1 text-[9px] text-cyan-600 dark:text-cyan-400 opacity-90">
+                    {co.country}
+                  </span>
+                )}
                 {co.sector_category !== "GENERAL_CORPORATE" && (
                   <span className="ml-1 text-[9px] opacity-70">
                     {co.sector_category === "BANK_FINANCIAL" ? "BK" : co.sector_category.slice(0, 3)}

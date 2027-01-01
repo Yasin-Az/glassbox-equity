@@ -118,6 +118,10 @@ def compare_peers(
                 name=company.get("name"),
                 sector_category=company.get("sector_category"),
                 sic=company.get("sic"),
+                country=str(company.get("country") or "US"),
+                accounting_standard=str(company.get("accounting_standard") or "US-GAAP"),
+                reporting_currency=str(company.get("reporting_currency") or "USD"),
+                adr_ratio=float(company.get("adr_ratio") or 1.0),
                 status="GUARDRAIL_PARTIAL" if locked else "OK",
                 price=market.get("price"),
                 market_cap=market_cap,
@@ -175,15 +179,18 @@ def _extract_filing_lineage(
     sorted_years: list[int],
 ) -> list[TearSheetFilingLineage]:
     lineage: list[TearSheetFilingLineage] = []
+    seen_filings: set[tuple[str | None, str | None]] = set()
     if sorted_years:
         latest_fy = sorted_years[-1]
         rev_fy = fy_index[latest_fy].get("revenue") or fy_index[latest_fy].get("total_assets")
         if rev_fy:
             accn = rev_fy.get("accession_number")
+            form_t = rev_fy.get("form_type")
+            seen_filings.add((form_t, accn))
             lineage.append(
                 TearSheetFilingLineage(
                     label=f"Latest Annual (FY{latest_fy})",
-                    form_type=rev_fy.get("form_type"),
+                    form_type=form_t,
                     filing_date=rev_fy.get("filing_date"),
                     period_end=rev_fy.get("period_end"),
                     accession_number=accn,
@@ -193,16 +200,18 @@ def _extract_filing_lineage(
     rev_ttm = ttm_index.get("revenue") or ttm_index.get("total_assets")
     if rev_ttm:
         accn = rev_ttm.get("accession_number")
-        lineage.append(
-            TearSheetFilingLineage(
-                label="Latest Period / TTM Anchor",
-                form_type=rev_ttm.get("form_type"),
-                filing_date=rev_ttm.get("filing_date"),
-                period_end=rev_ttm.get("period_end"),
-                accession_number=accn,
-                sec_archive_url=build_archive_url(cik, accn),
+        form_t = rev_ttm.get("form_type")
+        if (form_t, accn) not in seen_filings:
+            lineage.append(
+                TearSheetFilingLineage(
+                    label="Latest Period / TTM Anchor",
+                    form_type=form_t,
+                    filing_date=rev_ttm.get("filing_date"),
+                    period_end=rev_ttm.get("period_end"),
+                    accession_number=accn,
+                    sec_archive_url=build_archive_url(cik, accn),
+                )
             )
-        )
     return lineage
 
 
@@ -276,6 +285,10 @@ def build_tearsheet(
         sic=company.get("sic"),
         sic_description=company.get("sic_description"),
         sector_category=company["sector_category"],
+        country=str(company.get("country") or "US"),
+        accounting_standard=str(company.get("accounting_standard") or "US-GAAP"),
+        reporting_currency=str(company.get("reporting_currency") or "USD"),
+        adr_ratio=float(company.get("adr_ratio") or 1.0),
         fiscal_year_end_mmdd=company.get("fiscal_year_end_mmdd"),
         last_synced_at=company.get("last_synced_at"),
         deduct_sbc=deduct_sbc,

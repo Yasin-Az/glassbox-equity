@@ -103,9 +103,21 @@ export default function TearSheetPage() {
                 ({data.ticker})
               </span>
             </h1>
-            <div className="text-[10px] font-mono text-slate-600 mt-0.5">
-              CIK {data.cik} · SIC {data.sic ?? "—"} ({data.sic_description ?? "—"}) · Sector:{" "}
-              {data.sector_category.replace(/_/g, " ")}
+            <div className="text-[10px] font-mono text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                CIK {data.cik} · SIC {data.sic ?? "—"} ({data.sic_description ?? "—"}) · Sector:{" "}
+                {data.sector_category.replace(/_/g, " ")}
+              </span>
+              {data.accounting_standard === "IFRS" ? (
+                <span className="px-1.5 py-px rounded bg-cyan-50 border border-cyan-300 text-cyan-800 text-[9px] font-semibold">
+                  IFRS · 20-F · {data.country} ({data.reporting_currency}→USD)
+                  {data.adr_ratio && data.adr_ratio !== 1 ? ` · 1 ADR = ${data.adr_ratio} Ord.` : ""}
+                </span>
+              ) : (
+                <span className="px-1.5 py-px rounded bg-slate-100 border border-slate-300 text-slate-700 text-[9px] font-semibold">
+                  US-GAAP · 10-K · {data.country || "US"}
+                </span>
+              )}
             </div>
           </div>
 
@@ -323,6 +335,15 @@ export default function TearSheetPage() {
                     <td className="py-0.5 font-sans text-slate-600">Economic Profit (EVA)</td>
                     <td className="py-0.5 text-right font-semibold">
                       {fmtCurrencyCompact(latestRoic?.economic_profit.value)}
+                    </td>
+                  </tr>
+                  <tr className="border-b border-slate-100">
+                    <td className="py-0.5 font-sans text-slate-600">
+                      Country Risk Premium ({data.country || "US"} CRP)
+                    </td>
+                    <td className="py-0.5 text-right">
+                      {fmtPercent(wb?.country_risk_premium?.value ?? 0, 2)}
+                      {wb?.country_default_spread ? ` (CDS +${(wb.country_default_spread * 100).toFixed(2)}%)` : ""}
                     </td>
                   </tr>
                   <tr className="border-b border-slate-100">

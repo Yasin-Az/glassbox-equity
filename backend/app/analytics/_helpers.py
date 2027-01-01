@@ -12,6 +12,31 @@ from app.schemas.analytics import InputProvenance, ModelGuardrailStatus
 STATUTORY_TAX_RATE = 0.21
 DEFAULT_ERP = 0.046
 
+# Damodaran sovereign rating & Country Risk Premium (CRP) table
+# Keys: ISO-2 country code
+COUNTRY_RISK_TABLE: dict[str, dict[str, Any]] = {
+    "US": {
+        "name": "United States",
+        "moodys_rating": "Aa1/Aaa (Mature Benchmark)",
+        "country_default_spread": 0.0,
+        "country_risk_premium": 0.0,
+        "statutory_tax_rate": 0.21,
+    },
+    "TW": {
+        "name": "Taiwan",
+        "moodys_rating": "Aa3",
+        "country_default_spread": 0.0063,  # 63 bps
+        "country_risk_premium": 0.0086,    # 86 bps (equity volatility scaled)
+        "statutory_tax_rate": 0.20,        # Taiwan corporate income tax rate
+    },
+}
+
+
+def get_country_risk(country: str | None) -> dict[str, Any]:
+    """Return Damodaran country risk parameters; defaults to mature US benchmark."""
+    code = (country or "US").upper().strip()
+    return COUNTRY_RISK_TABLE.get(code, COUNTRY_RISK_TABLE["US"])
+
 # Damodaran Synthetic Credit Rating Tables (Interest Coverage = EBIT / Interest Expense)
 # Tuples: (min_coverage_exclusive, max_coverage_inclusive, rating, default_spread)
 LARGE_CAP_RATING_TABLE: tuple[tuple[float, float, str, float], ...] = (
@@ -161,12 +186,16 @@ def val_of(row: dict[str, Any] | None) -> float | None:
 def compute_effective_tax_rate(
     tax_row: dict[str, Any] | None,
     ebt_row: dict[str, Any] | None,
+    statutory_fallback: float = STATUTORY_TAX_RATE,
 ) -> tuple[float, str]:
-    """Effective tax rate = clamp(tax/ebt, 0.0, 0.35), else 21% US statutory fallback."""
+    """Effective tax rate = clamp(tax/ebt, 0.0, 0.35), else country statutory fallback."""
     tax = val_of(tax_row)
     ebt = val_of(ebt_row)
     if tax is None or ebt is None or ebt <= 0:
-        return STATUTORY_TAX_RATE, "US statutory fallback (21.0%) because pretax_income <= 0 or missing."
+        return (
+            statutory_fallback,
+            f"Statutory fallback ({statutory_fallback * 100:.1f}%) because pretax_income <= 0 or missing.",
+        )
     raw_etr = tax / ebt
     clamped = clamp(raw_etr, 0.0, 0.35)
     note = f"clamp({tax / 1e9:.2f}B / {ebt / 1e9:.2f}B = {raw_etr * 100:.1f}%, 0%, 35%)"

@@ -353,7 +353,6 @@ def _compute_beneish_year(
     sga_t, sga_p = _v(curr, "sga_expense"), _v(prev, "sga_expense")
     ltd_t, ltd_p = _v(curr, "long_term_debt"), _v(prev, "long_term_debt")
     cl_t, cl_p = _v(curr, "current_liabilities"), _v(prev, "current_liabilities")
-    ebit_t = _v(curr, "operating_income")
     ni_t = _v(curr, "net_income")
     ocf_t = _v(curr, "operating_cash_flow")
 

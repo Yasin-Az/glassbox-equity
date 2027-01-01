@@ -296,7 +296,14 @@ export default function HomePage() {
               />
             )}
             {activeTab === "statements" && annualFin && (
-              <StatementsTab annual={annualFin} ttm={ttmFin} onAudit={setAuditPayload} />
+              <StatementsTab
+                annual={annualFin}
+                ttm={ttmFin}
+                accountingStandard={profile?.accounting_standard}
+                reportingCurrency={profile?.reporting_currency}
+                country={profile?.country}
+                onAudit={setAuditPayload}
+              />
             )}
           </>
         )}

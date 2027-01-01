@@ -1,91 +1,108 @@
 # GlassBox Equity
 
-**Auditable SEC EDGAR Fundamental Analysis, Earnings Quality & Reverse DCF Workbench**
+**A fundamental analysis, earnings quality, and Reverse DCF workbench powered by SEC EDGAR filings (covering US equities and Taiwanese semiconductor ADRs).**
 
-GlassBox Equity is a full-stack institutional research terminal for US public equities — built to mirror the workflow of a CFA charterholder or equity research analyst. **Every calculated figure is deterministic, grounded in official SEC US-GAAP XBRL filings and live FRED macro data, and clickable to inspect its exact formula and official SEC filing archive.**
+When looking for fundamental analysis tools for publicly traded companies, most free platforms either show ready-made financial ratios without disclosing their sources, or try to predict stock prices using "black-box" Machine Learning models. I built **GlassBox Equity** to do the exact opposite. Every figure on the screen is calculated using transparent corporate finance formulas directly from official SEC EDGAR XBRL filings and FRED macroeconomic data. With a single click, you can trace any number back to its raw XBRL tag, formula, and official filing directory on `sec.gov`.
 
-> **Core Philosophy:** Zero black-box ML price predictions. Zero fake/mock fallbacks. Complete click-to-audit provenance.
+The goal of this project is to analyze and value not only US companies (using `10-K`/`10-Q` filings under **US-GAAP**), but also major Taiwanese semiconductor firms listed as ADRs on the NYSE (**`TSM`**, **`UMC`**, and **`ASX`**, filing Form `20-F` under **IFRS**). This makes it possible to compare them side by side against US peers like **`INTC`** and **`NVDA`** with proper IAS 21 currency translation, ADR share-ratio alignment, and country risk built into the discount rate.
 
----
-
-## Key Capabilities
-
-- **Glass-Box Click-to-Audit Drawer:** Click *any* dotted-underlined number (KPI, ratio, chart input, or statement cell) to inspect its formula, rationale, raw `us-gaap:` XBRL tag, accession number, filing date, derivation method, and a direct link to the official `sec.gov/Archives/edgar/` filing.
-- **Pillar 1 — Earnings Quality & Forensics:** Cash Conversion Bridge waterfall (`Net Income → OCF → FCF → FCF ex-SBC` with global `Deduct SBC` toggle), Sloan Accruals Ratio, Beneish 8-Variable M-Score, Piotroski 9-Signal F-Score (split-adjustment aware), Altman Z-Score, and 5-Step DuPont ROE decomposition (negative/thin-equity guarded).
-- **Pillar 2 — Capital Allocation & ROIC:** 5-Year Capital Allocation scorecard (`CapEx`, `R&D`, `Acquisitions`, `Buybacks`, `Dividends` vs. `OCF`), ROIC vs. **Damodaran-Style Synthetic Credit Rating WACC** (live FRED `DGS10` + 5Y monthly OLS beta vs. `^GSPC`), Economic Profit (EVA), Cash Conversion Cycle (`DIO`/`DSO`/`DPO`), and FRED Macro Stress overlay (`FEDFUNDS`, `CPI_YOY`).
-- **Pillar 3 — Reverse DCF Expectations Lab:** Steady-State EV vs. `PVGO` split, grid-bracketed `scipy.optimize.brentq` solver for **5Y or 10Y implied revenue CAGR** vs. historical pace, non-double-counted SBC toggle, interactive economic sliders, and a 5×5 ECharts sensitivity heatmap.
-- **Peer Benchmarking Quadrant:** Curated presets (`Big Tech`, `Retail`, `Semis`, `Financials`, `Industrials & Energy`) + custom tickers, comparison matrix, and ECharts `ROIC−WACC Spread vs. PVGO% / Implied 10Y g` quadrant scatter chart.
-- **Printable 1-Page Executive Tear Sheet:** Dedicated `/company/[ticker]/tearsheet` route styled with clean `@media print` CSS for instant Save-as-PDF equity research summaries.
-- **Sector-Aware SIC Guardrails:** Automatically locks non-applicable industrial models for Banks (`JPM`, `BAC`), Insurers (`UNH`), REITs, and Utilities with concise accounting rationales.
-- **Pre-Seeded 15-Company Flagship Database:** Ships with `backend/data/glassbox.db` (`~10 MB`) pre-synced for instant exploration (`AAPL`, `MSFT`, `NVDA`, `GOOGL`, `META`, `AMZN`, `WMT`, `COST`, `TSLA`, `INTC`, `JPM`, `BAC`, `XOM`, `UNH`, `BA`), plus live on-demand sync for any US ticker.
+> **Core philosophy:** No ML stock-price predictions. No silently filling missing data with zeros. Every number must be auditable.
 
 ---
 
-## Architecture
+## Screenshots
 
-```text
-SEC EDGAR REST API (submissions + companyfacts) + FRED (DGS10 / FEDFUNDS / CPIAUCSL) + Yahoo Price/5Y Beta
-        │
-        ▼
-Python Ingestion & XBRL Normalization Engine (rate limit ≤8 req/s, restatements, 52/53-week, YTD/Q4/TTM)
-        │
-        ▼
-SQLite Local Store (companies, financial_facts, macro_series, market_snapshots)
-        │
-        ▼
-Deterministic Analytics Layer (forensics | capital_alloc | reverse_dcf | macro_stress | peers)
-        │
-        ▼
-FastAPI REST API  ──►  Next.js 15 App Router + TypeScript + Tailwind v4 + Apache ECharts
-```
+### 1. TSMC (`TSM`) Forensics & Click-to-Audit Drawer (`IFRS · 20-F · TW`)
+![TSMC Forensics and Audit Drawer](docs/screenshots/01_tsmc_forensics_audit.png)
+*Shows the `IFRS · 20-F · TW` and `1 ADR = 5 Ord.` badges, the Net Income → OCF → FCF ex-SBC waterfall bridge, and the open Audit Drawer displaying raw `ifrs-full:` tags, IAS 21 `TWD → USD` translation rates (`FRED DEXTAUS`), and direct links to official `sec.gov` filings.*
+
+### 2. Cross-Border Semiconductor Peer Benchmarking (`TW` vs. `US`)
+![Global Semis Peer Benchmarking](docs/screenshots/02_global_semis_peers.png)
+*Four-quadrant scatter chart comparing value creation (`ROIC − WACC`) against market expectations (`PVGO %`), paired with a side-by-side comparison matrix for `TSM`, `UMC`, `ASX`, `NVDA`, and `INTC`.*
+
+### 3. Reverse DCF Expectations Lab (`MSFT`, 10-Year Horizon)
+![Microsoft Reverse DCF Lab](docs/screenshots/03_reverse_dcf_lab.png)
+*Separates Enterprise Value into Steady-State value vs. `PVGO`, solves market-implied 10Y revenue CAGR against historical pace, and includes interactive economic levers with a 5×5 sensitivity heatmap.*
 
 ---
 
-## Local Quickstart
+## What Does This Project Actually Do?
 
-### 1. Backend (FastAPI + Python 3.11+)
+* **One-Click Audit (`Click-to-Audit Drawer`):** Click any dotted-underlined number—from forensic ratios to individual balance sheet cells—to open an audit panel showing the exact formula, raw XBRL tag (`us-gaap:` or `ifrs-full:`), filing date, accession number, and a direct link to the filing directory on `sec.gov`. For Taiwanese ADRs, the original TWD amount and exact FX rate used for conversion are also shown.
+* **Cross-Border Coverage (`US-GAAP` + `IFRS 20-F`):**
+  * **US Companies:** The XBRL parser automatically handles filing restatements, 52/53-week fiscal calendars, standalone quarter extraction from cumulative YTD reports (`Q2`, `Q3`, `Q4`), and TTM derivations.
+  * **Taiwanese ADRs (`TSM`, `UMC`, `ASX`):** `20-F` line items are translated from `TWD` to `USD` under **IAS 21**—using fiscal-year-average exchange rates for Income Statement and Cash Flow items, and period-end spot rates for Balance Sheet items (`FRED DEXTAUS`). ADR conversion ratios (`5:1` for `TSM`/`UMC`, `2:1` for `ASX`) are applied in Market Cap calculations to prevent valuation distortion.
+* **Earnings Quality & Forensics:**
+  * Cash Conversion Bridge waterfall (`Net Income → OCF → FCF → FCF ex-SBC`) with a global **`Deduct SBC`** toggle showing the real dilution impact of stock-based compensation—without double-deducting it from GAAP EBIT or NOPAT.
+  * Computes **Sloan Accruals**, the 8-variable **Beneish M-Score** (`TATA = (NI − OCF) / TA`), the 9-signal **Piotroski F-Score** (with automatic stock-split warning detection), separate **Altman Z** (manufacturing) and **Altman Z''** (non-manufacturing) scores, and a **5-Step DuPont** decomposition guarded against negative or thin book equity (e.g., Boeing).
+* **Capital Allocation, ROIC & Damodaran WACC:**
+  * 5-year capital allocation scorecard tracking how cash is deployed across CapEx, R&D, acquisitions, buybacks, and dividends relative to OCF.
+  * WACC built via Damodaran's **Synthetic Credit Rating** framework using a live risk-free rate (`FRED DGS10`), 5-year monthly OLS beta against `^GSPC`, and **Country Risk Premium (CRP)** for Taiwan (`+86 bps` on `Ke`, `+63 bps` on `Kd`, and Taiwan's `20%` statutory tax rate vs. `21%` in the US).
+  * Economic Profit (EVA), Cash Conversion Cycle (`DIO`, `DSO`, `DPO`), and a Macro Stress chart overlaid with `FEDFUNDS` and `CPI YoY`.
+* **Reverse DCF Lab:** Instead of guessing a target price, the engine works backward from today's market Enterprise Value. Using SciPy's `brentq` root-finder, it solves the annual 5-year or 10-year revenue CAGR required to justify the current price, alongside Steady-State vs. `PVGO` decomposition, interactive sliders (margin, sales-to-capital, ERP, terminal growth), and a 5×5 sensitivity heatmap.
+* **Smart Industry Guardrails (`Sector Guardrails`):** Uses each company's SEC SIC code to automatically lock models that are not valid for that sector—for example, disabling Altman Z, Beneish M, standard ROIC/WACC, and FCFF Reverse DCF for banks (`JPM`, `BAC`) and insurers (`UNH`), with an explicit accounting explanation.
+* **Peer Comparison & 1-Page Printable Tear Sheet:** Compare companies side by side with curated presets (including **`Global Semis (TW vs US)`**) on the Quadrant chart, and export a clean single-page executive summary via `/company/[ticker]/tearsheet`.
+* **Preloaded 19-Company Database:** Ships with a ready-to-use SQLite database (`backend/data/glassbox.db`, ~12 MB) containing 16 US companies and 3 Taiwanese semiconductor ADRs, plus live on-demand sync for any other US ticker via the search bar.
+
+---
+
+## Architecture & Tech Stack
+
+* **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLite (WAL mode), `httpx`, NumPy, SciPy (`66` automated `pytest` unit tests).
+* **Data Sources:** SEC EDGAR API (financial statements & metadata), FRED (`DGS10`, `FEDFUNDS`, `CPIAUCSL`, `DEXTAUS`), and Yahoo Finance Chart API (*strictly for live share price and 5Y monthly beta—zero financial statements come from Yahoo*).
+* **Frontend:** Next.js 15 (App Router), TypeScript, Tailwind CSS v4, Apache ECharts.
+
+---
+
+## Technical Documentation & Case Studies
+
+All figures in the case studies below come directly from the preloaded database:
+
+* **[METHODOLOGY.md](METHODOLOGY.md)** — Detailed accounting and valuation documentation (XBRL/IFRS normalization, IAS 21 FX translation, ADR ratios, SBC handling, Damodaran CRP WACC, SIC guardrails, and Reverse DCF math).
+* **[Case Study 01 — The SBC Illusion & Market Expectations in Tech & Retail](case_studies/01_sbc_and_expectations_tech.md)** — Compares `AAPL`, `MSFT`, `NVDA`, `META`, `AMZN`, `WMT`, and `COST`, showing how deducting SBC reshapes the cash flow picture of `META` and `AMZN`.
+* **[Case Study 02 — Turnaround Forensics (`BA`) & Why Banks Need Guardrails (`JPM`)](case_studies/02_turnaround_forensics_boeing_and_guardrails.md)** — Examines Boeing's negative/thin book equity and explains why industrial ratios fail on financial institutions.
+* **[Case Study 03 — Foundry vs. IDM Economics & Cross-Border Valuation (`TSM`, `UMC` vs. `INTC`)](case_studies/03_foundry_vs_idm_tsmc_intel.md)** — Analyzes CapEx intensity, ROIC–WACC spreads, the `+85 bps` Taiwan CRP impact on WACC, and Reverse DCF growth hurdles.
+
+---
+
+## Quickstart
+
+### 1. Backend Setup (FastAPI)
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
-# Edit backend/.env to set SEC_USER_AGENT="GlassBoxEquity you@yourdomain.com"
+# Edit backend/.env and set SEC_USER_AGENT="GlassBoxEquity your-email@domain.com" (required by SEC EDGAR)
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Run tests:
+Run the test suite:
 ```powershell
 pytest -v
 ```
 
-*(Optional)* Re-seed all 15 flagship companies:
-```powershell
-python scripts/seed_flagship_db.py
-```
-
-### 2. Frontend (Next.js + ECharts)
+### 2. Frontend Setup (Next.js)
 ```powershell
 cd frontend
 npm install
-# Optional: copy .env.local.example .env.local (defaults to http://127.0.0.1:8000)
 npm run dev -- --port 3000
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000` in your browser.
 
 ---
 
-## Deployment Guide
+## Known Limitations (Technical Transparency)
 
-- **Backend (Render / Fly.io / Railway):** Deploy `backend/` with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, set `SEC_USER_AGENT` and `CORS_ORIGINS` (your Vercel URL, comma-separated; optional `FRED_API_KEY`), and include the pre-seeded `backend/data/glassbox.db` (`~10.25 MB`) for sub-second cold demos.
-- **Frontend (Vercel):** Deploy `frontend/` with root directory `frontend` and set `NEXT_PUBLIC_API_URL` to your deployed backend URL.
+To keep the scope of the project transparent, key limitations are documented directly rather than hidden:
+
+* **Current IFRS (`20-F`) Scope:** The IFRS parser is specifically built and tested for Taiwanese semiconductor ADRs (`TSM`, `UMC`, `ASX`). It is not a universal parser for all global `20-F` filers across arbitrary currencies.
+* **`20-F` Reporting Lag & TTM Basis:** Foreign private issuers do not file XBRL `10-Q` reports in SEC EDGAR, so TTM mirrors the latest full `20-F` fiscal year. Currently, SEC's indexed `companyfacts` data for `TSM` and `UMC` ends at `FY2024`.
+* **Spot WACC Benchmark on 5-Year Charts:** The 5-year `ROIC vs. WACC` chart plots today's spot WACC as a constant benchmark across all five years rather than reconstructing historical WACC values.
+* **Domicile-Based Country Risk Premium:** Applying 100% of Taiwan's CRP to a global exporter like TSMC represents a conservative upper bound; Damodaran's revenue-weighted exposure factor ($\lambda$) is discussed further in Case Study 03.
 
 ---
 
-## Research Documentation & Case Studies
-
-- [METHODOLOGY.md](METHODOLOGY.md) — Rigorous accounting, XBRL normalization, SBC, WACC, and Reverse DCF design documentation.
-- [Case Study 01: The SBC Illusion & Market Expectations](case_studies/01_sbc_and_expectations_tech.md) — Real SEC EDGAR data comparing `AAPL`, `MSFT`, `NVDA`, `META`, `AMZN`, `WMT`, and `COST`.
-- [Case Study 02: Turnaround Forensics (`BA`) & Bank Guardrails (`JPM`)](case_studies/02_turnaround_forensics_boeing_and_guardrails.md) — Handling negative/thin equity and financial institutions cleanly.
-- [PROGRESS.md](PROGRESS.md) — Phase-by-phase engineering & verification log.
+*Disclaimer: This project is an educational and analytical tool for corporate finance and accounting. It is not investment advice.*

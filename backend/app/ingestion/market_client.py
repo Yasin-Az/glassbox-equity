@@ -150,26 +150,33 @@ def _compute_5y_monthly_beta(
     return round(cov_sm / var_m, 4)
 
 
-def _latest_sec_diluted_shares(ticker: str, repo: FinancialRepository) -> float | None:
+def _latest_sec_share_info(ticker: str, repo: FinancialRepository) -> tuple[float | None, float]:
+    """Return (latest_diluted_shares, adr_ratio) from SQLite.
+
+    For cross-border ADRs (e.g., TSM/UMC with adr_ratio=5.0), 20-F diluted_shares are
+    ordinary shares while NYSE price is per ADR, so effective ADR count = shares / adr_ratio.
+    """
     company = repo.get_company_by_ticker(ticker)
     if not company:
-        return None
+        return None, 1.0
+    adr_ratio = float(company.get("adr_ratio") or 1.0)
+    if adr_ratio <= 0:
+        adr_ratio = 1.0
     rows = repo.get_financial_facts(
         str(company["cik"]),
         fiscal_periods=["TTM", "FY"],
         canonical_metrics=["diluted_shares"],
     )
     if not rows:
-        return None
-    # Prefer TTM, then latest FY
+        return None, adr_ratio
     ttm_rows = [r for r in rows if r.get("fiscal_period") == "TTM" and r.get("value")]
     if ttm_rows:
-        return _safe_float(ttm_rows[0]["value"])
+        return _safe_float(ttm_rows[0]["value"]), adr_ratio
     fy_rows = [r for r in rows if r.get("fiscal_period") == "FY" and r.get("value")]
     if fy_rows:
         fy_rows.sort(key=lambda r: int(r["fiscal_year"]), reverse=True)
-        return _safe_float(fy_rows[0]["value"])
-    return None
+        return _safe_float(fy_rows[0]["value"]), adr_ratio
+    return None, adr_ratio
 
 
 def _fetch_via_yfinance_fallback(norm_ticker: str) -> tuple[float | None, float | None, float | None]:
@@ -212,10 +219,15 @@ def get_market_snapshot(
                 mkt_monthly = _get_gspc_monthly()
                 beta = _compute_5y_monthly_beta(stock_monthly, mkt_monthly)
             if price is not None:
-                shares = _latest_sec_diluted_shares(norm_ticker, repo)
+                shares, adr_ratio = _latest_sec_share_info(norm_ticker, repo)
                 if shares is not None and shares > 0:
-                    market_cap = round(price * shares, 2)
-                source = "yahoo_chart_5y_plus_sec_shares"
+                    adr_count = shares / adr_ratio
+                    market_cap = round(price * adr_count, 2)
+                source = (
+                    f"yahoo_chart_5y_plus_sec_adr_shares_{adr_ratio:g}to1"
+                    if adr_ratio != 1.0
+                    else "yahoo_chart_5y_plus_sec_shares"
+                )
         except Exception as exc:
             logger.warning("Yahoo chart fetch failed for %s (%s); trying yfinance fallback.", norm_ticker, exc)
 

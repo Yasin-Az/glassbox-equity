@@ -434,25 +434,45 @@ export function CapitalAllocationTab({
 
           {wb && !roicDisabled ? (
             <div className="space-y-1.5 text-xs">
-              {[
-                { label: "Risk-Free Rate (DGS10)", metric: wb.risk_free_rate },
-                { label: "Equity Risk Premium", metric: wb.erp },
-                { label: `Beta (raw: ${wb.raw_beta?.toFixed(2) ?? "—"})`, metric: wb.beta_used },
-                { label: "Cost of Equity (Ke)", metric: wb.cost_of_equity },
-                { label: "Interest Coverage", metric: wb.interest_coverage },
-                { label: "Pre-Tax Cost of Debt", metric: wb.cost_of_debt_pretax },
-                { label: "After-Tax Cost of Debt", metric: wb.cost_of_debt_aftertax },
-                { label: "Equity Weight E/(E+D)", metric: wb.equity_weight },
-                { label: "Debt Weight D/(E+D)", metric: wb.debt_weight },
-              ].map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between py-1 border-b border-[var(--border-subtle)]/50"
-                >
-                  <span className="text-[var(--text-secondary)]">{row.label}</span>
-                  <AuditedNumber metric={row.metric} onAudit={onAudit} />
-                </div>
-              ))}
+              {(() => {
+                const crpInputLabel = wb.country_risk_premium?.inputs?.[0]?.label ?? "";
+                const countryMatch = crpInputLabel.match(/\(([A-Z]+)\)/);
+                const countryCode = countryMatch?.[1] ?? "US";
+                const taxPct =
+                  wb.statutory_tax_rate.value !== null
+                    ? Math.round(wb.statutory_tax_rate.value * 100)
+                    : null;
+                const rows = [
+                  { label: "Risk-Free Rate (DGS10)", metric: wb.risk_free_rate },
+                  { label: "Equity Risk Premium", metric: wb.erp },
+                  ...(wb.country_risk_premium
+                    ? [{ label: "Country Risk Premium (CRP)", metric: wb.country_risk_premium }]
+                    : []),
+                  { label: `Beta (raw: ${wb.raw_beta?.toFixed(2) ?? "—"})`, metric: wb.beta_used },
+                  { label: "Cost of Equity (Ke)", metric: wb.cost_of_equity },
+                  { label: "Interest Coverage", metric: wb.interest_coverage },
+                  { label: "Pre-Tax Cost of Debt", metric: wb.cost_of_debt_pretax },
+                  {
+                    label:
+                      taxPct !== null
+                        ? `Statutory Tax Rate (${countryCode} ${taxPct}%)`
+                        : "Statutory Tax Rate",
+                    metric: wb.statutory_tax_rate,
+                  },
+                  { label: "After-Tax Cost of Debt", metric: wb.cost_of_debt_aftertax },
+                  { label: "Equity Weight E/(E+D)", metric: wb.equity_weight },
+                  { label: "Debt Weight D/(E+D)", metric: wb.debt_weight },
+                ];
+                return rows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between py-1 border-b border-[var(--border-subtle)]/50"
+                  >
+                    <span className="text-[var(--text-secondary)]">{row.label}</span>
+                    <AuditedNumber metric={row.metric} onAudit={onAudit} />
+                  </div>
+                ));
+              })()}
               <div className="flex items-center justify-between pt-2 font-semibold text-sm">
                 <span className="text-[var(--text-primary)]">WACC</span>
                 <AuditedNumber metric={wb.wacc} onAudit={onAudit} className="text-[var(--accent-blue)]" />

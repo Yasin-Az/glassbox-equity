@@ -16,8 +16,15 @@ from app.analytics.reverse_dcf import compute_reverse_dcf
 from app.config import settings
 from app.db.repository import FinancialRepository
 from app.ingestion.fred_client import CPI_YOY_SERIES_ID, FREDClient, FREDClientError
+from app.ingestion.fx_client import load_fx_provider
 from app.ingestion.market_client import get_market_snapshot
 from app.ingestion.sec_client import SECClient, SECClientError, build_archive_url
+from app.normalization.ifrs_parser import (
+    CROSS_BORDER_ADR_CONFIG,
+    IFRS_TAG_WATERFALLS,
+    has_ifrs_annual_facts,
+    parse_ifrs_company_facts,
+)
 from app.normalization.sector_guardrails import classify_sic, get_guardrail_summary
 from app.normalization.taxonomy_map import METRIC_SPEC_MAP, STATEMENT_METRICS
 from app.normalization.xbrl_parser import parse_company_facts
@@ -50,8 +57,25 @@ def get_repository() -> FinancialRepository:
     return FinancialRepository(settings.resolved_db_path)
 
 
-def _missing_audited_value(metric: str, fiscal_year: int, fiscal_period: str) -> AuditedValue:
+def _missing_audited_value(
+    metric: str,
+    fiscal_year: int,
+    fiscal_period: str,
+    accounting_standard: str = "US-GAAP",
+) -> AuditedValue:
     spec = METRIC_SPEC_MAP[metric]
+    if accounting_standard == "IFRS":
+        ifrs_tags = [f"ifrs-full:{t}" for t in IFRS_TAG_WATERFALLS.get(metric, ())[:3]]
+        tag_desc = ", ".join(ifrs_tags) if ifrs_tags else f"ifrs-full:{metric}"
+        missing_msg = (
+            f"No matching IFRS 20-F XBRL tag ({tag_desc}) "
+            "or derived accounting identity available for this period."
+        )
+    else:
+        missing_msg = (
+            f"No matching US-GAAP XBRL tag ({', '.join(spec.tags[:3])}) "
+            "or derived accounting identity available for this period."
+        )
     return AuditedValue(
         canonical_metric=metric,
         value=None,
@@ -68,10 +92,7 @@ def _missing_audited_value(metric: str, fiscal_year: int, fiscal_period: str) ->
             derivation_method="missing",
             formula_note=None,
             sec_archive_url=None,
-            missing_reason=(
-                f"No matching US-GAAP XBRL tag ({', '.join(spec.tags[:3])}) "
-                "or derived accounting identity available for this period."
-            ),
+            missing_reason=missing_msg,
         ),
     )
 
@@ -123,11 +144,37 @@ def sync_company_ticker(ticker: str, repo: FinancialRepository | None = None) ->
     raw_fye = str(submissions.get("fiscalYearEnd")).strip() if submissions.get("fiscalYearEnd") else None
     sector_category = classify_sic(sic)
 
-    normalized_facts, resolved_fye = parse_company_facts(
-        company_facts_json=company_facts,
-        cik=cik,
-        fiscal_year_end_mmdd=raw_fye,
-    )
+    adr_cfg = CROSS_BORDER_ADR_CONFIG.get(norm_ticker)
+    use_ifrs = adr_cfg is not None or has_ifrs_annual_facts(company_facts)
+
+    if use_ifrs:
+        country = str(adr_cfg["country"]) if adr_cfg else "INTL"
+        accounting_standard = str(adr_cfg["accounting_standard"]) if adr_cfg else "IFRS"
+        reporting_currency = str(adr_cfg["reporting_currency"]) if adr_cfg else "USD"
+        adr_ratio = float(adr_cfg["adr_ratio"]) if adr_cfg else 1.0
+        fx_provider = load_fx_provider(reporting_currency, repository)
+        normalized_facts, resolved_fye = parse_ifrs_company_facts(
+            company_facts_json=company_facts,
+            cik=cik,
+            fx_provider=fx_provider,
+            reporting_currency=reporting_currency,
+            fiscal_year_end_mmdd=raw_fye or "1231",
+        )
+        if adr_cfg is None and len(normalized_facts) == 0:
+            raise ValueError(
+                "Unsupported non-USD IFRS 20-F filer; currently curated for US-GAAP 10-K/10-Q "
+                "and Taiwan semiconductor ADRs (TSM, UMC, ASX)."
+            )
+    else:
+        country = "US"
+        accounting_standard = "US-GAAP"
+        reporting_currency = "USD"
+        adr_ratio = 1.0
+        normalized_facts, resolved_fye = parse_company_facts(
+            company_facts_json=company_facts,
+            cik=cik,
+            fiscal_year_end_mmdd=raw_fye,
+        )
     now_iso = datetime.now(timezone.utc).isoformat()
 
     repository.upsert_company(
@@ -140,6 +187,10 @@ def sync_company_ticker(ticker: str, repo: FinancialRepository | None = None) ->
             "sector_category": sector_category,
             "fiscal_year_end_mmdd": resolved_fye,
             "last_synced_at": now_iso,
+            "country": country,
+            "accounting_standard": accounting_standard,
+            "reporting_currency": reporting_currency,
+            "adr_ratio": adr_ratio,
         }
     )
     facts_stored = repository.replace_financial_facts_for_company(
@@ -187,6 +238,10 @@ def list_cached_companies() -> list[CachedCompanySummary]:
                 name=c["name"],
                 sic=c.get("sic"),
                 sector_category=c["sector_category"],
+                country=str(c.get("country") or "US"),
+                accounting_standard=str(c.get("accounting_standard") or "US-GAAP"),
+                reporting_currency=str(c.get("reporting_currency") or "USD"),
+                adr_ratio=float(c.get("adr_ratio") or 1.0),
                 last_synced_at=c.get("last_synced_at"),
                 fy_count=len(fy_years),
                 latest_fy=fy_years[0] if fy_years else None,
@@ -218,6 +273,10 @@ def get_company_profile(ticker: str) -> CompanyProfile:
         sic=company.get("sic"),
         sic_description=company.get("sic_description"),
         sector_category=guardrails["sector_category"],  # type: ignore[arg-type]
+        country=str(company.get("country") or "US"),
+        accounting_standard=str(company.get("accounting_standard") or "US-GAAP"),
+        reporting_currency=str(company.get("reporting_currency") or "USD"),
+        adr_ratio=float(company.get("adr_ratio") or 1.0),
         fiscal_year_end_mmdd=company.get("fiscal_year_end_mmdd"),
         last_synced_at=company.get("last_synced_at"),
         price=market.get("price"),
@@ -296,7 +355,12 @@ def get_company_financials(
                     if audited.provenance.period_end:
                         period_ends.append(audited.provenance.period_end)
                 else:
-                    audited = _missing_audited_value(metric, fy, fp)
+                    audited = _missing_audited_value(
+                        metric,
+                        fy,
+                        fp,
+                        accounting_standard=str(company.get("accounting_standard") or "US-GAAP"),
+                    )
                 bucket_dict[metric] = audited
 
         periods_payload.append(
